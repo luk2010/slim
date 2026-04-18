@@ -57,6 +57,10 @@ private:
     // Types
     ast::TypeRef parseTypeRef();
 
+    // Template parameters
+    std::vector<std::string> parseTemplateParams();         // <T, U> in declarations
+    std::vector<ast::TypeRef> tryParseTemplateArgs();       // <int, string> in expressions/types
+
     // Attributes
     std::vector<ast::Attribute> parseAttributes();
     ast::Attribute parseAttribute();

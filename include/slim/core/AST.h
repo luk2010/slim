@@ -106,6 +106,7 @@ struct UnaryOpExpr : Expression {
 
 struct CallExpr : Expression {
     ExprPtr callee;
+    std::vector<TypeRef> templateArgs;     // e.g. Stack<int, string>(...)
     std::vector<ExprPtr> arguments;
     CallExpr(ExprPtr callee, std::vector<ExprPtr> args, SourceLocation loc)
         : Expression(ExprKind::Call, std::move(loc)),
@@ -271,6 +272,7 @@ protected:
 
 struct FunctionDecl : Declaration {
     std::string name;
+    std::vector<std::string> templateParams;  // e.g. <T, U>
     std::vector<Parameter> params;
     TypeRef returnType;
     std::unique_ptr<BlockStmt> body;
@@ -294,6 +296,7 @@ struct StructField {
 
 struct StructDecl : Declaration {
     std::string name;
+    std::vector<std::string> templateParams;  // e.g. <K, V>
     std::vector<StructField> fields;
     bool isExport = false;
 
@@ -373,6 +376,7 @@ struct ClassMember {
 ///   }
 struct ClassDecl : Declaration {
     std::string name;
+    std::vector<std::string> templateParams;  // e.g. <T>
     std::vector<BaseClass> bases;
     std::vector<ClassMember> members;
     bool isExport = false;
@@ -387,6 +391,7 @@ struct ClassDecl : Declaration {
 /// Typedef declaration: typedef NewName = ExistingType;
 struct TypedefDecl : Declaration {
     std::string newName;
+    std::vector<std::string> templateParams;  // e.g. <T>
     TypeRef aliasedType;
 
     TypedefDecl(std::string newName, TypeRef aliased, SourceLocation loc)

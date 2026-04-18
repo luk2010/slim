@@ -117,6 +117,28 @@ private:
     std::string resolveMethod(const std::string& className,
                               const std::string& methodName) const;
 
+    // ─── Generics (monomorphization) ────────────────────────────
+
+    /// Build a mangled name from a base name and template args.
+    static std::string mangleName(const std::string& baseName,
+                                  const std::vector<ast::TypeRef>& args);
+
+    /// Monomorphize a generic class with concrete type arguments.
+    /// Registers the specialized class and its methods in the context.
+    void monomorphizeClass(const ast::ClassDecl* generic,
+                           const std::vector<ast::TypeRef>& typeArgs);
+
+    /// Monomorphize a generic struct with concrete type arguments.
+    void monomorphizeStruct(const ast::StructDecl* generic,
+                            const std::vector<ast::TypeRef>& typeArgs);
+
+    /// Monomorphize a generic function with concrete type arguments.
+    void monomorphizeFunction(const ast::FunctionDecl* generic,
+                              const std::vector<ast::TypeRef>& typeArgs);
+
+    /// Owned monomorphized AST nodes (to keep them alive).
+    std::vector<std::unique_ptr<ast::Declaration>> m_monomorphized;
+
     VMContext& m_ctx;
 
     // Owned translation units (to keep ASTs alive)

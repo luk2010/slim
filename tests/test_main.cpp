@@ -938,6 +938,160 @@ func main() -> int {
     std::cout << "  [PASS] testVMMethodResolutionOrder\n";
 }
 
+// ─── Generics Tests ─────────────────────────────────────────────────
+
+void testVMGenericClass() {
+    std::string src = R"(
+class Stack<T> {
+public:
+    size: int;
+
+    init() {
+        this.size = 0;
+    }
+
+    func push(val: T) {
+        this.size = this.size + 1;
+    }
+
+    func getSize() -> int {
+        return this.size;
+    }
+}
+
+func main() -> int {
+    var s = Stack<int>();
+    s.push(10);
+    s.push(20);
+    s.push(30);
+    return s.getSize();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 3);
+
+    std::cout << "  [PASS] testVMGenericClass\n";
+}
+
+void testVMGenericMultipleParams() {
+    std::string src = R"(
+class Pair<K, V> {
+public:
+    key: K;
+    value: V;
+
+    init(k: K, v: V) {
+        this.key = k;
+        this.value = v;
+    }
+
+    func sum() -> int {
+        return this.key + this.value;
+    }
+}
+
+func main() -> int {
+    var p = Pair<int, int>(10, 32);
+    return p.sum();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 42);
+
+    std::cout << "  [PASS] testVMGenericMultipleParams\n";
+}
+
+void testVMGenericFunction() {
+    std::string src = R"(
+func add<T>(a: T, b: T) -> T {
+    return a + b;
+}
+
+func identity<T>(val: T) -> T {
+    return val;
+}
+
+func main() -> int {
+    var x = add<int>(15, 27);
+    var y = identity<int>(100);
+    return x + y;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 142);  // 42 + 100
+
+    std::cout << "  [PASS] testVMGenericFunction\n";
+}
+
+void testVMGenericTypedef() {
+    std::string src = R"(
+class Box<T> {
+public:
+    val: T;
+
+    init(v: T) {
+        this.val = v;
+    }
+}
+
+typedef IntBox = Box<int>;
+
+func main() -> int {
+    var b = IntBox(42);
+    return b.val;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 42);
+
+    std::cout << "  [PASS] testVMGenericTypedef\n";
+}
+
+void testVMGenericStruct() {
+    std::string src = R"(
+struct Entry<K, V> {
+    key: K;
+    value: V;
+}
+
+func main() -> int {
+    var e: Entry<int, int>;
+    e.key = 10;
+    e.value = 32;
+    return e.key + e.value;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 42);
+
+    std::cout << "  [PASS] testVMGenericStruct\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -985,6 +1139,13 @@ int main() {
     testVMMultipleInheritance();
     testVMSuperMultipleInheritance();
     testVMMethodResolutionOrder();
+
+    std::cout << "\nGenerics:\n";
+    testVMGenericClass();
+    testVMGenericMultipleParams();
+    testVMGenericFunction();
+    testVMGenericTypedef();
+    testVMGenericStruct();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

@@ -1,0 +1,91 @@
+// Generics example — multiple generic parameters on classes, structs, functions, and typedefs
+
+// ─── Generic class with single parameter ───────────────────────────
+
+class Stack<T> {
+public:
+    count: int;
+
+    init() {
+        this.count = 0;
+    }
+
+    func push(val: T) {
+        this.count = this.count + 1;
+    }
+
+    func getCount() -> int {
+        return this.count;
+    }
+}
+
+// ─── Generic class with multiple parameters ────────────────────────
+
+class Container<K, V> {
+public:
+    key: K;
+    value: V;
+
+    init(k: K, v: V) {
+        this.key = k;
+        this.value = v;
+    }
+
+    func first() -> K {
+        return this.key;
+    }
+
+    func second() -> V {
+        return this.value;
+    }
+}
+
+// ─── Generic struct ────────────────────────────────────────────────
+
+struct Pair<A, B> {
+    left: A;
+    right: B;
+}
+
+// ─── Generic functions ─────────────────────────────────────────────
+
+func identity<T>(val: T) -> T {
+    return val;
+}
+
+func add<T>(a: T, b: T) -> T {
+    return a + b;
+}
+
+// ─── Generic typedef ──────────────────────────────────────────────
+
+typedef IntStack = Stack<int>;
+
+// ─── Main ──────────────────────────────────────────────────────────
+
+func main() -> int {
+    // Single-param generic class
+    var s = Stack<int>();
+    s.push(1);
+    s.push(2);
+    s.push(3);
+
+    // Multi-param generic class
+    var c = Container<int, int>(100, 200);
+
+    // Generic struct
+    var p: Pair<int, int>;
+    p.left = 10;
+    p.right = 20;
+
+    // Generic functions
+    var x = identity<int>(5);
+    var y = add<int>(7, 8);
+
+    // Typedef alias of generic class
+    var ts = IntStack();
+    ts.push(1);
+
+    // s.getCount()=3 + c.first()=100 + p.left+p.right=30 + x=5 + y=15 + ts.getCount()=1 = 154
+    return s.getCount() + c.first() + p.left + p.right + x + y + ts.getCount();
+}

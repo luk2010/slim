@@ -91,6 +91,9 @@ ast::DeclPtr Parser::parseFunctionDecl(std::vector<ast::Attribute> attrs) {
 
     auto name = expect(TokenKind::Identifier, "expected function name").value;
 
+    // Optional template parameters: func swap<T>(...) { ... }
+    auto templateParams = parseTemplateParams();
+
     auto params = parseParameterList();
 
     ast::TypeRef retType;
@@ -107,6 +110,7 @@ ast::DeclPtr Parser::parseFunctionDecl(std::vector<ast::Attribute> attrs) {
     auto decl = std::make_unique<ast::FunctionDecl>(
         std::move(name), std::move(params), std::move(retType),
         std::move(block), std::move(loc));
+    decl->templateParams = std::move(templateParams);
     decl->attributes = std::move(attrs);
     return decl;
 }
@@ -115,6 +119,9 @@ ast::DeclPtr Parser::parseStructDecl(std::vector<ast::Attribute> attrs) {
     auto loc = current().location;
     expect(TokenKind::KwStruct, "expected 'struct'");
     auto name = expect(TokenKind::Identifier, "expected struct name").value;
+
+    // Optional template parameters: struct Pair<K, V> { ... }
+    auto templateParams = parseTemplateParams();
 
     expect(TokenKind::LBrace, "expected '{'");
 
@@ -134,6 +141,7 @@ ast::DeclPtr Parser::parseStructDecl(std::vector<ast::Attribute> attrs) {
 
     auto decl = std::make_unique<ast::StructDecl>(
         std::move(name), std::move(fields), std::move(loc));
+    decl->templateParams = std::move(templateParams);
     decl->attributes = std::move(attrs);
     return decl;
 }
@@ -201,6 +209,9 @@ ast::DeclPtr Parser::parseClassDecl(std::vector<ast::Attribute> attrs) {
     auto loc = current().location;
     expect(TokenKind::KwClass, "expected 'class'");
     auto name = expect(TokenKind::Identifier, "expected class name").value;
+
+    // Optional template parameters: class Stack<T> { ... }
+    auto templateParams = parseTemplateParams();
 
     // Parse optional base classes: class Dog : public Animal, protected Named { ... }
     std::vector<ast::BaseClass> bases;
@@ -316,6 +327,7 @@ ast::DeclPtr Parser::parseClassDecl(std::vector<ast::Attribute> attrs) {
 
     auto decl = std::make_unique<ast::ClassDecl>(
         std::move(name), std::move(bases), std::move(members), std::move(loc));
+    decl->templateParams = std::move(templateParams);
     decl->attributes = std::move(attrs);
     return decl;
 }
@@ -351,10 +363,16 @@ ast::DeclPtr Parser::parseTypedefDecl() {
     auto loc = current().location;
     expect(TokenKind::KwTypedef, "expected 'typedef'");
     auto newName = expect(TokenKind::Identifier, "expected typedef name").value;
+
+    // Optional template parameters: typedef Callback<T> = func(T) -> void;
+    auto templateParams = parseTemplateParams();
+
     expect(TokenKind::Equal, "expected '=' after typedef name");
     auto aliased = parseTypeRef();
     match(TokenKind::Semicolon);
-    return std::make_unique<ast::TypedefDecl>(std::move(newName), std::move(aliased), std::move(loc));
+    auto decl = std::make_unique<ast::TypedefDecl>(std::move(newName), std::move(aliased), std::move(loc));
+    decl->templateParams = std::move(templateParams);
+    return decl;
 }
 
 // ─── Statements ─────────────────────────────────────────────────────
@@ -615,6 +633,30 @@ ast::ExprPtr Parser::parsePostfix() {
     auto expr = parsePrimary();
 
     while (true) {
+        if (check(TokenKind::Less) && expr->kind == ast::ExprKind::Identifier) {
+            // Try to parse template arguments: Name<int, string>(...)
+            auto targs = tryParseTemplateArgs();
+            if (!targs.empty() && check(TokenKind::LParen)) {
+                // This is a generic call: Name<T>(args)
+                auto loc = current().location;
+                advance(); // (
+                std::vector<ast::ExprPtr> args;
+                if (!check(TokenKind::RParen)) {
+                    args.push_back(parseExpression());
+                    while (match(TokenKind::Comma)) {
+                        args.push_back(parseExpression());
+                    }
+                }
+                expect(TokenKind::RParen, "expected ')'");
+                auto call = std::make_unique<ast::CallExpr>(
+                    std::move(expr), std::move(args), std::move(loc));
+                call->templateArgs = std::move(targs);
+                expr = std::move(call);
+                continue;
+            }
+            // If tryParseTemplateArgs returned empty or no '(' follows,
+            // it already backtracked — fall through to other postfix ops
+        }
         if (check(TokenKind::LParen)) {
             // Function call
             auto loc = current().location;
@@ -738,7 +780,77 @@ ast::TypeRef Parser::parseTypeRef() {
     type.name = current().value;
     advance();
 
+    // Parse optional template arguments: MyType<int, string>
+    if (check(TokenKind::Less)) {
+        // Save position for backtracking if this isn't a template arg list
+        size_t saved = m_pos;
+        advance(); // consume '<'
+
+        // Try to parse as template arguments
+        std::vector<ast::TypeRef> targs;
+        bool valid = true;
+
+        if (!check(TokenKind::Greater)) {
+            targs.push_back(parseTypeRef());
+            while (match(TokenKind::Comma)) {
+                targs.push_back(parseTypeRef());
+            }
+        }
+
+        if (check(TokenKind::Greater)) {
+            advance(); // consume '>'
+            type.templateArgs = std::move(targs);
+        } else {
+            // Not a valid template arg list — backtrack
+            m_pos = saved;
+        }
+    }
+
     return type;
+}
+
+// ─── Template Parameters ────────────────────────────────────────────
+
+std::vector<std::string> Parser::parseTemplateParams() {
+    std::vector<std::string> params;
+    if (!check(TokenKind::Less)) return params;
+
+    advance(); // consume '<'
+
+    if (!check(TokenKind::Greater)) {
+        params.push_back(expect(TokenKind::Identifier, "expected template parameter name").value);
+        while (match(TokenKind::Comma)) {
+            params.push_back(expect(TokenKind::Identifier, "expected template parameter name").value);
+        }
+    }
+
+    expect(TokenKind::Greater, "expected '>' after template parameters");
+    return params;
+}
+
+std::vector<ast::TypeRef> Parser::tryParseTemplateArgs() {
+    std::vector<ast::TypeRef> args;
+    if (!check(TokenKind::Less)) return args;
+
+    // Save position for backtracking
+    size_t saved = m_pos;
+    advance(); // consume '<'
+
+    if (!check(TokenKind::Greater)) {
+        args.push_back(parseTypeRef());
+        while (match(TokenKind::Comma)) {
+            args.push_back(parseTypeRef());
+        }
+    }
+
+    if (check(TokenKind::Greater)) {
+        advance(); // consume '>'
+        return args;
+    }
+
+    // Not a valid template arg list — backtrack
+    m_pos = saved;
+    return {};
 }
 
 // ─── Attributes ─────────────────────────────────────────────────────

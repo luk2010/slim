@@ -154,9 +154,41 @@ void VM::execDecl(const ast::Declaration& decl) {
         case ast::DeclKind::Class:
             // Already registered by IncludeResolver
             break;
-        case ast::DeclKind::Typedef:
-            // Type aliases are compile-time only; nothing to do at runtime
+        case ast::DeclKind::Typedef: {
+            auto& td = static_cast<const ast::TypedefDecl&>(decl);
+            // If the aliased type has template args, monomorphize the target
+            if (!td.aliasedType.templateArgs.empty()) {
+                auto* genCls = m_ctx.findClass(td.aliasedType.name);
+                if (genCls && !genCls->templateParams.empty()) {
+                    monomorphizeClass(genCls, td.aliasedType.templateArgs);
+                    std::string mangledName = mangleName(td.aliasedType.name, td.aliasedType.templateArgs);
+                    // Register the typedef name as an alias for the monomorphized class
+                    auto* specialized = m_ctx.findClass(mangledName);
+                    if (specialized) {
+                        m_ctx.registerClass(td.newName, specialized);
+                        // Also alias the methods
+                        for (auto& member : specialized->members) {
+                            if (member.method)
+                                m_ctx.registerFunction(td.newName + "." + member.method->name, member.method.get());
+                            if (member.constructor)
+                                m_ctx.registerFunction(td.newName + ".init", member.constructor.get());
+                            if (member.destructor)
+                                m_ctx.registerFunction(td.newName + ".deinit", member.destructor.get());
+                        }
+                    }
+                }
+                auto* genStruct = m_ctx.findStruct(td.aliasedType.name);
+                if (genStruct && !genStruct->templateParams.empty()) {
+                    monomorphizeStruct(genStruct, td.aliasedType.templateArgs);
+                    std::string mangledName = mangleName(td.aliasedType.name, td.aliasedType.templateArgs);
+                    auto* specialized = m_ctx.findStruct(mangledName);
+                    if (specialized) {
+                        m_ctx.registerStruct(td.newName, specialized);
+                    }
+                }
+            }
             break;
+        }
     }
 }
 
@@ -247,6 +279,26 @@ void VM::execVarDecl(const ast::VarDeclStmt& stmt) {
     Value val = Value::makeVoid();
     if (stmt.initializer) {
         val = evalExpr(*stmt.initializer);
+    } else if (!stmt.type.name.empty()) {
+        // No initializer — check if the type is a struct and auto-create it
+        std::string typeName = stmt.type.name;
+
+        // If the type has template args, monomorphize the struct
+        if (!stmt.type.templateArgs.empty()) {
+            auto* genStruct = m_ctx.findStruct(typeName);
+            if (genStruct && !genStruct->templateParams.empty()) {
+                monomorphizeStruct(genStruct, stmt.type.templateArgs);
+                typeName = mangleName(typeName, stmt.type.templateArgs);
+            }
+        }
+
+        auto* structDecl = m_ctx.findStruct(typeName);
+        if (structDecl) {
+            val = Value::makeStruct();
+            for (auto& f : structDecl->fields) {
+                (*val.fields)[f.name] = Value::makeVoid();
+            }
+        }
     }
     m_ctx.defineLocal(stmt.name, val);
 }
@@ -463,16 +515,41 @@ Value VM::evalCall(const ast::CallExpr& expr) {
             return evalBuiltinConstructor(id.name, args);
         }
 
+        // Determine the effective name (with template args if generic)
+        std::string effectiveName = id.name;
+
+        if (!expr.templateArgs.empty()) {
+            // Generic instantiation: Name<T, U>(args)
+            // Check for generic class
+            auto* genCls = m_ctx.findClass(id.name);
+            if (genCls && !genCls->templateParams.empty()) {
+                monomorphizeClass(genCls, expr.templateArgs);
+                effectiveName = mangleName(id.name, expr.templateArgs);
+            }
+            // Check for generic struct
+            auto* genStruct = m_ctx.findStruct(id.name);
+            if (genStruct && !genStruct->templateParams.empty()) {
+                monomorphizeStruct(genStruct, expr.templateArgs);
+                effectiveName = mangleName(id.name, expr.templateArgs);
+            }
+            // Check for generic function
+            auto* genFn = m_ctx.findFunction(id.name);
+            if (genFn && !genFn->templateParams.empty()) {
+                monomorphizeFunction(genFn, expr.templateArgs);
+                effectiveName = mangleName(id.name, expr.templateArgs);
+            }
+        }
+
         // Check if it's a class constructor call: ClassName(args...)
-        auto* cls = m_ctx.findClass(id.name);
+        auto* cls = m_ctx.findClass(effectiveName);
         if (cls) {
             // Allocate instance on the GC heap
-            GCObject* obj = m_ctx.gc().allocate(id.name);
+            GCObject* obj = m_ctx.gc().allocate(effectiveName);
             // Initialize ALL fields: base classes first, then derived
             collectAllFields(cls, obj);
             Value instance = Value::makeInstance(obj);
             // Call init chain: base inits first, then derived
-            callInitChain(instance, id.name, args);
+            callInitChain(instance, effectiveName, args);
             return instance;
         }
     }
@@ -560,6 +637,15 @@ Value VM::evalCall(const ast::CallExpr& expr) {
     // Try looking up by name if callee is an identifier
     if (expr.callee->kind == ast::ExprKind::Identifier) {
         auto& id = static_cast<const ast::IdentifierExpr&>(*expr.callee);
+        // Use mangled name if template args were provided
+        if (!expr.templateArgs.empty()) {
+            auto* genFn = m_ctx.findFunction(id.name);
+            if (genFn && !genFn->templateParams.empty()) {
+                monomorphizeFunction(genFn, expr.templateArgs);
+            }
+            std::string mangledFn = mangleName(id.name, expr.templateArgs);
+            return callFunction(mangledFn, args);
+        }
         return callFunction(id.name, args);
     }
 
@@ -962,6 +1048,330 @@ std::string VM::resolveMethod(const std::string& className,
     }
 
     return {};
+}
+
+// ─── Generics (monomorphization) ────────────────────────────────────
+
+std::string VM::mangleName(const std::string& baseName,
+                           const std::vector<ast::TypeRef>& args) {
+    std::string result = baseName + "<";
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (i > 0) result += ", ";
+        result += args[i].name;
+        if (!args[i].templateArgs.empty()) {
+            result += "<";
+            for (size_t j = 0; j < args[i].templateArgs.size(); ++j) {
+                if (j > 0) result += ", ";
+                result += args[i].templateArgs[j].name;
+            }
+            result += ">";
+        }
+    }
+    result += ">";
+    return result;
+}
+
+// ─── AST cloning helpers (local to this TU) ─────────────────────────
+
+namespace {
+
+using TypeMap = std::unordered_map<std::string, std::string>;
+
+// Substitute type parameter names in a TypeRef
+ast::TypeRef substituteType(const ast::TypeRef& t, const TypeMap& subs) {
+    ast::TypeRef result;
+    auto it = subs.find(t.name);
+    result.name = (it != subs.end()) ? it->second : t.name;
+    result.isConst = t.isConst;
+    result.location = t.location;
+    for (auto& arg : t.templateArgs) {
+        result.templateArgs.push_back(substituteType(arg, subs));
+    }
+    return result;
+}
+
+// Forward declarations for AST cloning
+ast::ExprPtr cloneExpr(const ast::Expression& expr, const TypeMap& subs);
+ast::StmtPtr cloneStmt(const ast::Statement& stmt, const TypeMap& subs);
+
+ast::ExprPtr cloneExpr(const ast::Expression& expr, const TypeMap& subs) {
+    switch (expr.kind) {
+        case ast::ExprKind::IntLiteral: {
+            auto& e = static_cast<const ast::IntLiteralExpr&>(expr);
+            return std::make_unique<ast::IntLiteralExpr>(e.value, e.location);
+        }
+        case ast::ExprKind::FloatLiteral: {
+            auto& e = static_cast<const ast::FloatLiteralExpr&>(expr);
+            return std::make_unique<ast::FloatLiteralExpr>(e.value, e.location);
+        }
+        case ast::ExprKind::BoolLiteral: {
+            auto& e = static_cast<const ast::BoolLiteralExpr&>(expr);
+            return std::make_unique<ast::BoolLiteralExpr>(e.value, e.location);
+        }
+        case ast::ExprKind::StringLiteral: {
+            auto& e = static_cast<const ast::StringLiteralExpr&>(expr);
+            return std::make_unique<ast::StringLiteralExpr>(e.value, e.location);
+        }
+        case ast::ExprKind::Identifier: {
+            auto& e = static_cast<const ast::IdentifierExpr&>(expr);
+            return std::make_unique<ast::IdentifierExpr>(e.name, e.location);
+        }
+        case ast::ExprKind::BinaryOp: {
+            auto& e = static_cast<const ast::BinaryOpExpr&>(expr);
+            return std::make_unique<ast::BinaryOpExpr>(
+                e.op, cloneExpr(*e.lhs, subs), cloneExpr(*e.rhs, subs), e.location);
+        }
+        case ast::ExprKind::UnaryOp: {
+            auto& e = static_cast<const ast::UnaryOpExpr&>(expr);
+            return std::make_unique<ast::UnaryOpExpr>(
+                e.op, cloneExpr(*e.operand, subs), e.prefix, e.location);
+        }
+        case ast::ExprKind::Call: {
+            auto& e = static_cast<const ast::CallExpr&>(expr);
+            std::vector<ast::ExprPtr> args;
+            for (auto& a : e.arguments) args.push_back(cloneExpr(*a, subs));
+            auto call = std::make_unique<ast::CallExpr>(
+                cloneExpr(*e.callee, subs), std::move(args), e.location);
+            for (auto& ta : e.templateArgs) {
+                call->templateArgs.push_back(substituteType(ta, subs));
+            }
+            return call;
+        }
+        case ast::ExprKind::MemberAccess: {
+            auto& e = static_cast<const ast::MemberAccessExpr&>(expr);
+            return std::make_unique<ast::MemberAccessExpr>(
+                cloneExpr(*e.object, subs), e.member, e.location);
+        }
+        case ast::ExprKind::Index: {
+            auto& e = static_cast<const ast::IndexExpr&>(expr);
+            return std::make_unique<ast::IndexExpr>(
+                cloneExpr(*e.object, subs), cloneExpr(*e.index, subs), e.location);
+        }
+        case ast::ExprKind::Cast: {
+            auto& e = static_cast<const ast::CastExpr&>(expr);
+            return std::make_unique<ast::CastExpr>(
+                substituteType(e.targetType, subs), cloneExpr(*e.operand, subs), e.location);
+        }
+        case ast::ExprKind::This:
+            return std::make_unique<ast::ThisExpr>(expr.location);
+    }
+    return std::make_unique<ast::IntLiteralExpr>(0, expr.location); // unreachable
+}
+
+ast::StmtPtr cloneStmt(const ast::Statement& stmt, const TypeMap& subs) {
+    switch (stmt.kind) {
+        case ast::StmtKind::ExprStmt: {
+            auto& s = static_cast<const ast::ExprStmt&>(stmt);
+            return std::make_unique<ast::ExprStmt>(cloneExpr(*s.expr, subs), s.location);
+        }
+        case ast::StmtKind::Return: {
+            auto& s = static_cast<const ast::ReturnStmt&>(stmt);
+            ast::ExprPtr val = s.value ? cloneExpr(*s.value, subs) : nullptr;
+            return std::make_unique<ast::ReturnStmt>(std::move(val), s.location);
+        }
+        case ast::StmtKind::VarDecl: {
+            auto& s = static_cast<const ast::VarDeclStmt&>(stmt);
+            ast::ExprPtr init = s.initializer ? cloneExpr(*s.initializer, subs) : nullptr;
+            return std::make_unique<ast::VarDeclStmt>(
+                s.name, substituteType(s.type, subs), std::move(init), s.isConst, s.location);
+        }
+        case ast::StmtKind::Block: {
+            auto& s = static_cast<const ast::BlockStmt&>(stmt);
+            std::vector<ast::StmtPtr> stmts;
+            for (auto& st : s.statements) stmts.push_back(cloneStmt(*st, subs));
+            return std::make_unique<ast::BlockStmt>(std::move(stmts), s.location);
+        }
+        case ast::StmtKind::If: {
+            auto& s = static_cast<const ast::IfStmt&>(stmt);
+            ast::StmtPtr else_ = s.elseBranch ? cloneStmt(*s.elseBranch, subs) : nullptr;
+            return std::make_unique<ast::IfStmt>(
+                cloneExpr(*s.condition, subs), cloneStmt(*s.thenBranch, subs),
+                std::move(else_), s.location);
+        }
+        case ast::StmtKind::For: {
+            auto& s = static_cast<const ast::ForStmt&>(stmt);
+            ast::StmtPtr init = s.init ? cloneStmt(*s.init, subs) : nullptr;
+            ast::ExprPtr cond = s.condition ? cloneExpr(*s.condition, subs) : nullptr;
+            ast::ExprPtr inc = s.increment ? cloneExpr(*s.increment, subs) : nullptr;
+            return std::make_unique<ast::ForStmt>(
+                std::move(init), std::move(cond), std::move(inc),
+                cloneStmt(*s.body, subs), s.location);
+        }
+        case ast::StmtKind::While: {
+            auto& s = static_cast<const ast::WhileStmt&>(stmt);
+            return std::make_unique<ast::WhileStmt>(
+                cloneExpr(*s.condition, subs), cloneStmt(*s.body, subs), s.location);
+        }
+    }
+    return nullptr; // unreachable
+}
+
+std::unique_ptr<ast::BlockStmt> cloneBlock(const ast::BlockStmt& block, const TypeMap& subs) {
+    auto cloned = cloneStmt(block, subs);
+    return std::unique_ptr<ast::BlockStmt>(static_cast<ast::BlockStmt*>(cloned.release()));
+}
+
+std::vector<ast::Parameter> cloneParams(const std::vector<ast::Parameter>& params, const TypeMap& subs) {
+    std::vector<ast::Parameter> result;
+    for (auto& p : params) {
+        ast::Parameter cp;
+        cp.name = p.name;
+        cp.type = substituteType(p.type, subs);
+        cp.qualifier = p.qualifier;
+        cp.location = p.location;
+        result.push_back(std::move(cp));
+    }
+    return result;
+}
+
+std::unique_ptr<ast::FunctionDecl> cloneFunction(const ast::FunctionDecl& fn, const TypeMap& subs) {
+    auto decl = std::make_unique<ast::FunctionDecl>(
+        fn.name,
+        cloneParams(fn.params, subs),
+        substituteType(fn.returnType, subs),
+        fn.body ? cloneBlock(*fn.body, subs) : nullptr,
+        fn.location);
+    decl->isExport = fn.isExport;
+    decl->isVirtual = fn.isVirtual;
+    decl->isOverride = fn.isOverride;
+    // templateParams intentionally left empty — this is a specialized copy
+    return decl;
+}
+
+} // anonymous namespace
+
+void VM::monomorphizeClass(const ast::ClassDecl* generic,
+                           const std::vector<ast::TypeRef>& typeArgs) {
+    if (generic->templateParams.size() != typeArgs.size()) {
+        m_ctx.diagnostics().error(generic->location,
+            "wrong number of template arguments for class '" + generic->name + "'");
+        return;
+    }
+
+    std::string mangledName = mangleName(generic->name, typeArgs);
+
+    // Already monomorphized?
+    if (m_ctx.findClass(mangledName)) return;
+
+    // Build substitution map: T -> int, U -> string, etc.
+    TypeMap subs;
+    for (size_t i = 0; i < generic->templateParams.size(); ++i) {
+        subs[generic->templateParams[i]] = typeArgs[i].name;
+    }
+
+    // Clone base classes (substitute type params in names)
+    std::vector<ast::BaseClass> bases;
+    for (auto& b : generic->bases) {
+        ast::BaseClass cb;
+        auto it = subs.find(b.name);
+        cb.name = (it != subs.end()) ? it->second : b.name;
+        cb.access = b.access;
+        cb.location = b.location;
+        bases.push_back(std::move(cb));
+    }
+
+    // Clone members
+    std::vector<ast::ClassMember> members;
+    for (auto& m : generic->members) {
+        ast::ClassMember cm;
+        cm.access = m.access;
+        if (m.method) {
+            cm.method = cloneFunction(*m.method, subs);
+        }
+        if (m.constructor) {
+            cm.constructor = cloneFunction(*m.constructor, subs);
+        }
+        if (m.destructor) {
+            cm.destructor = cloneFunction(*m.destructor, subs);
+        }
+        if (m.field) {
+            cm.field = std::make_unique<ast::StructField>();
+            cm.field->name = m.field->name;
+            cm.field->type = substituteType(m.field->type, subs);
+            cm.field->location = m.field->location;
+        }
+        members.push_back(std::move(cm));
+    }
+
+    auto specialized = std::make_unique<ast::ClassDecl>(
+        mangledName, std::move(bases), std::move(members), generic->location);
+
+    // Register the specialized class
+    auto* rawPtr = specialized.get();
+    m_monomorphized.push_back(std::move(specialized));
+
+    m_ctx.registerClass(mangledName, rawPtr);
+
+    // Register methods under the mangled class name
+    for (auto& member : rawPtr->members) {
+        if (member.method)
+            m_ctx.registerFunction(mangledName + "." + member.method->name, member.method.get());
+        if (member.constructor)
+            m_ctx.registerFunction(mangledName + ".init", member.constructor.get());
+        if (member.destructor)
+            m_ctx.registerFunction(mangledName + ".deinit", member.destructor.get());
+    }
+}
+
+void VM::monomorphizeStruct(const ast::StructDecl* generic,
+                            const std::vector<ast::TypeRef>& typeArgs) {
+    if (generic->templateParams.size() != typeArgs.size()) {
+        m_ctx.diagnostics().error(generic->location,
+            "wrong number of template arguments for struct '" + generic->name + "'");
+        return;
+    }
+
+    std::string mangledName = mangleName(generic->name, typeArgs);
+
+    // Already monomorphized?
+    if (m_ctx.findStruct(mangledName)) return;
+
+    TypeMap subs;
+    for (size_t i = 0; i < generic->templateParams.size(); ++i) {
+        subs[generic->templateParams[i]] = typeArgs[i].name;
+    }
+
+    std::vector<ast::StructField> fields;
+    for (auto& f : generic->fields) {
+        ast::StructField cf;
+        cf.name = f.name;
+        cf.type = substituteType(f.type, subs);
+        cf.location = f.location;
+        fields.push_back(std::move(cf));
+    }
+
+    auto specialized = std::make_unique<ast::StructDecl>(
+        mangledName, std::move(fields), generic->location);
+
+    auto* rawPtr = specialized.get();
+    m_monomorphized.push_back(std::move(specialized));
+    m_ctx.registerStruct(mangledName, rawPtr);
+}
+
+void VM::monomorphizeFunction(const ast::FunctionDecl* generic,
+                              const std::vector<ast::TypeRef>& typeArgs) {
+    if (generic->templateParams.size() != typeArgs.size()) {
+        m_ctx.diagnostics().error(generic->location,
+            "wrong number of template arguments for function '" + generic->name + "'");
+        return;
+    }
+
+    std::string mangledName = mangleName(generic->name, typeArgs);
+
+    // Already monomorphized?
+    if (m_ctx.findFunction(mangledName)) return;
+
+    TypeMap subs;
+    for (size_t i = 0; i < generic->templateParams.size(); ++i) {
+        subs[generic->templateParams[i]] = typeArgs[i].name;
+    }
+
+    auto specialized = cloneFunction(*generic, subs);
+    specialized->name = mangledName;
+
+    auto* rawPtr = specialized.get();
+    m_monomorphized.push_back(std::move(specialized));
+    m_ctx.registerFunction(mangledName, rawPtr);
 }
 
 } // namespace vm
