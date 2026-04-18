@@ -53,6 +53,50 @@ GCObject* GarbageCollector::allocate(const std::string& className) {
     return obj;
 }
 
+GCObject* GarbageCollector::deepCopy(GCObject* src) {
+    std::unordered_map<GCObject*, GCObject*> copied;
+    return deepCopyImpl(src, copied);
+}
+
+GCObject* GarbageCollector::deepCopyImpl(GCObject* src, std::unordered_map<GCObject*, GCObject*>& copied) {
+    if (!src) return nullptr;
+
+    // If already copied (cycle), return the existing copy
+    auto it = copied.find(src);
+    if (it != copied.end()) return it->second;
+
+    // Allocate the copy and register it BEFORE recursing (breaks cycles)
+    GCObject* dst = allocate(src->className);
+    copied[src] = dst;
+
+    // Deep-copy each field
+    for (auto& [name, val] : src->fields) {
+        dst->fields[name] = deepCopyValue(val, copied);
+    }
+    return dst;
+}
+
+Value GarbageCollector::deepCopyValue(Value& val, std::unordered_map<GCObject*, GCObject*>& copied) {
+    if (val.type == ValueType::Instance && val.gcObject) {
+        return Value::makeInstance(deepCopyImpl(val.gcObject, copied));
+    }
+    if (val.type == ValueType::Array && val.elements) {
+        Value arr = Value::makeArray();
+        for (auto& elem : *val.elements) {
+            arr.elements->push_back(deepCopyValue(elem, copied));
+        }
+        return arr;
+    }
+    if (val.type == ValueType::Struct && val.fields) {
+        Value s = Value::makeStruct();
+        for (auto& [k, v] : *val.fields) {
+            (*s.fields)[k] = deepCopyValue(v, copied);
+        }
+        return s;
+    }
+    return val; // scalars, strings, functions: plain copy
+}
+
 void GarbageCollector::markValue(Value& val) {
     if (val.type == ValueType::Instance && val.gcObject) {
         val.gcObject->mark();

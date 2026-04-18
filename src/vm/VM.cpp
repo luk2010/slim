@@ -483,6 +483,15 @@ Value VM::evalCall(const ast::CallExpr& expr) {
         auto& ma = static_cast<const ast::MemberAccessExpr&>(*expr.callee);
         Value obj = evalExpr(*ma.object);
         if (obj.type == ValueType::Instance && obj.gcObject) {
+            // Built-in copy(): deep-copy the instance and all reachable objects.
+            // Yields to a user-defined copy() method if one exists on the class.
+            if (ma.member == "copy") {
+                auto* userCopy = m_ctx.findFunction(obj.gcObject->className + ".copy");
+                if (!userCopy) {
+                    GCObject* copy = m_ctx.gc().deepCopy(obj.gcObject);
+                    return Value::makeInstance(copy);
+                }
+            }
             // Need to find the actual variable so mutations persist
             Value* objRef = nullptr;
             if (ma.object->kind == ast::ExprKind::Identifier) {

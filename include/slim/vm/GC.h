@@ -48,6 +48,11 @@ public:
     /// Allocate a new GC-managed object for the given class.
     GCObject* allocate(const std::string& className);
 
+    /// Deep-copy a GCObject and all reachable Instance fields.
+    /// Handles reference cycles: objects within the same copy graph
+    /// are mapped to their copies so cycles are preserved correctly.
+    GCObject* deepCopy(GCObject* src);
+
     /// Perform a full mark-and-sweep collection.
     /// @param roots  All root Values reachable from the VM (scopes, globals).
     void collectGarbage(const std::vector<Value*>& roots);
@@ -64,6 +69,11 @@ public:
 private:
     void markValue(Value& val);
     void sweep();
+
+    /// Recursive deep-copy helper that tracks already-copied objects.
+    GCObject* deepCopyImpl(GCObject* src, std::unordered_map<GCObject*, GCObject*>& copied);
+    /// Deep-copy a Value, recursively copying Instance fields.
+    Value deepCopyValue(Value& val, std::unordered_map<GCObject*, GCObject*>& copied);
 
     std::vector<GCObject*> m_objects;
     size_t m_bytesAllocated = 0;

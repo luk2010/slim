@@ -589,6 +589,151 @@ func main() -> int {
     std::cout << "  [PASS] testVMInstanceSharing\n";
 }
 
+void testVMInstanceCopy() {
+    std::string src = R"(
+class Box {
+public:
+    val: int;
+    init(v: int) {
+        this.val = v;
+    }
+}
+
+func main() -> int {
+    var a = Box(10);
+    var b = a.copy();
+    b.val = 99;
+    return a.val;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 10);  // copy: b.val=99 does NOT reflect on a
+
+    std::cout << "  [PASS] testVMInstanceCopy\n";
+}
+
+void testVMInstanceCopyInheritance() {
+    // Derived class copy preserves all fields including inherited ones
+    std::string src = R"(
+class Base {
+public:
+    x: int;
+    init(v: int) {
+        this.x = v;
+    }
+}
+
+class Derived : public Base {
+public:
+    y: int;
+    init(a: int, b: int) {
+        this.x = a;
+        this.y = b;
+    }
+}
+
+func main() -> int {
+    var d = Derived(10, 20);
+    var c = d.copy();
+    c.x = 99;
+    c.y = 88;
+    return d.x + d.y;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 30);  // original unchanged: 10 + 20
+
+    std::cout << "  [PASS] testVMInstanceCopyInheritance\n";
+}
+
+void testVMInstanceDeepCopyCycle() {
+    // Deep copy of a tree with parent↔child cycles:
+    // mutating the copy must not affect the original
+    std::string src = R"(
+class Node {
+public:
+    value: int;
+    parent: void;
+    left: void;
+
+    init(v: int) {
+        this.value  = v;
+        this.parent = 0;
+        this.left   = 0;
+    }
+
+    func setLeft(child: Node) {
+        this.left   = child;
+        child.parent = this;
+    }
+}
+
+func main() -> int {
+    var root = Node(1);
+    var child = Node(2);
+    root.setLeft(child);
+
+    var rootCopy = root.copy();
+    rootCopy.value = 99;
+    var copyChild = rootCopy.left;
+    copyChild.value = 88;
+
+    return root.value + root.left.value;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 3);  // original: 1 + 2, unaffected by copy mutation
+
+    std::cout << "  [PASS] testVMInstanceDeepCopyCycle\n";
+}
+
+void testVMInstanceCopyUserDefined() {
+    // User-defined copy() method takes priority over built-in
+    std::string src = R"(
+class Special {
+public:
+    val: int;
+    init(v: int) {
+        this.val = v;
+    }
+    func copy() -> Special {
+        var c = Special(this.val + 1000);
+        return c;
+    }
+}
+
+func main() -> int {
+    var a = Special(5);
+    var b = a.copy();
+    return b.val;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 1005);  // user copy adds 1000
+
+    std::cout << "  [PASS] testVMInstanceCopyUserDefined\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -627,6 +772,10 @@ int main() {
     testVMClassInstance();
     testVMGarbageCollector();
     testVMInstanceSharing();
+    testVMInstanceCopy();
+    testVMInstanceCopyInheritance();
+    testVMInstanceDeepCopyCycle();
+    testVMInstanceCopyUserDefined();
 
     std::cout << "\nAll tests passed!\n";
     return 0;
