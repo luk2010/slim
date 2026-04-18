@@ -2,6 +2,8 @@
 #include "slim/core/Parser.h"
 #include "slim/core/Diagnostics.h"
 #include "slim/plugin/PluginRegistry.h"
+#include "slim/vm/VM.h"
+#include "slim/vm/VMContext.h"
 
 // Include backends so they self-register via SLIM_REGISTER_BACKEND
 #include "slim/backends/GLSLBackend.h"
@@ -14,9 +16,17 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 static void printUsage(const char* progName) {
-    std::cerr << "Usage: " << progName << " <input.slim> --backend <name> [-o <output>]\n\n";
+    std::cerr << "Usage: " << progName << " <input.slim> [--backend <name> | --run] [-o <output>] [-I <path>]\n\n";
+    std::cerr << "Modes:\n";
+    std::cerr << "  --backend <name>   Emit code via a backend\n";
+    std::cerr << "  --run              Execute the program directly via the VM\n\n";
+    std::cerr << "Options:\n";
+    std::cerr << "  -o <output>        Write output to a file\n";
+    std::cerr << "  -I <path>          Add include search path (can be repeated)\n";
+    std::cerr << "  --list-backends    List available backends\n\n";
     std::cerr << "Available backends:\n";
     for (auto& name : slim::PluginRegistry::instance().availableBackends()) {
         std::cerr << "  " << name << "\n";
@@ -32,13 +42,19 @@ int main(int argc, char* argv[]) {
     std::string inputFile;
     std::string backendName;
     std::string outputFile;
+    bool runMode = false;
+    std::vector<std::string> includePaths;
 
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--backend" && i + 1 < argc) {
             backendName = argv[++i];
+        } else if (arg == "--run") {
+            runMode = true;
         } else if (arg == "-o" && i + 1 < argc) {
             outputFile = argv[++i];
+        } else if (arg == "-I" && i + 1 < argc) {
+            includePaths.push_back(argv[++i]);
         } else if (arg == "--help" || arg == "-h") {
             printUsage(argv[0]);
             return 0;
@@ -57,8 +73,41 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
+    // ─── VM Run Mode ──────────────────────────────────────────────
+    if (runMode) {
+        slim::vm::VMContext ctx;
+        for (auto& path : includePaths) {
+            ctx.addIncludePath(path);
+        }
+
+        // Bind a basic print function
+        ctx.bindFunction("print", [](slim::vm::VMContext&, const std::vector<slim::vm::Value>& args) -> slim::vm::Value {
+            for (size_t i = 0; i < args.size(); i++) {
+                if (i > 0) std::cout << " ";
+                std::cout << args[i].toString();
+            }
+            std::cout << "\n";
+            return slim::vm::Value::makeVoid();
+        });
+
+        slim::vm::VM vm(ctx);
+        auto result = vm.run(inputFile);
+
+        if (ctx.diagnostics().hasErrors()) {
+            std::cerr << ctx.diagnostics().errorCount() << " error(s) found.\n";
+            return 1;
+        }
+
+        // If main returned a non-void value, print it
+        if (result.type != slim::vm::ValueType::Void) {
+            std::cout << result.toString() << "\n";
+        }
+        return 0;
+    }
+
+    // ─── Backend Emit Mode ────────────────────────────────────────
     if (backendName.empty()) {
-        std::cerr << "error: no backend specified (use --backend <name>)\n";
+        std::cerr << "error: no backend specified (use --backend <name> or --run)\n";
         printUsage(argv[0]);
         return 1;
     }

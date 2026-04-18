@@ -1,0 +1,107 @@
+#pragma once
+
+#include "slim/vm/VMContext.h"
+#include "slim/vm/Value.h"
+#include "slim/vm/IncludeResolver.h"
+#include "slim/core/AST.h"
+
+#include <string>
+#include <vector>
+#include <memory>
+
+namespace slim {
+namespace vm {
+
+/// Sentinel exception used for return-value flow control inside the VM.
+struct ReturnSignal {
+    Value value;
+};
+
+/// Tree-walking interpreter that directly executes the Slim AST.
+///
+/// Usage:
+///   VMContext ctx;
+///   ctx.bindFunction("print", ...);
+///   ctx.bindValue("screenWidth", Value::makeFloat(1920));
+///
+///   VM vm(ctx);
+///   vm.load("program.slim");           // or vm.loadSource(src, "program.slim")
+///   Value result = vm.callFunction("main", {});
+///
+class VM {
+public:
+    explicit VM(VMContext& ctx);
+
+    // ─── Loading ────────────────────────────────────────────────
+
+    /// Load and execute a Slim source file (resolves imports).
+    bool load(const std::string& filename);
+
+    /// Load from source string, with an optional filename for diagnostics.
+    bool loadSource(const std::string& source, const std::string& filename = "<input>");
+
+    /// Load a pre-parsed translation unit.
+    void loadUnit(std::unique_ptr<ast::TranslationUnit> unit);
+
+    // ─── Execution ──────────────────────────────────────────────
+
+    /// Call a function by name with the given arguments.
+    Value callFunction(const std::string& name, const std::vector<Value>& args);
+
+    /// Execute all top-level global variable declarations.
+    void executeGlobals();
+
+    /// Convenience: load, execute globals, call "main()".
+    Value run(const std::string& filename);
+
+    /// Convenience: load from source, execute globals, call "main()".
+    Value runSource(const std::string& source, const std::string& filename = "<input>");
+
+    // ─── Evaluation ─────────────────────────────────────────────
+
+    /// Evaluate an expression and return its value.
+    Value evalExpr(const ast::Expression& expr);
+
+    /// Execute a statement.
+    void execStmt(const ast::Statement& stmt);
+
+    /// Execute a declaration (registers it).
+    void execDecl(const ast::Declaration& decl);
+
+    /// Access the context.
+    VMContext& context() { return m_ctx; }
+
+private:
+    // Expression evaluators
+    Value evalBinaryOp(const ast::BinaryOpExpr& expr);
+    Value evalUnaryOp(const ast::UnaryOpExpr& expr);
+    Value evalCall(const ast::CallExpr& expr);
+    Value evalMemberAccess(const ast::MemberAccessExpr& expr);
+    Value evalIndex(const ast::IndexExpr& expr);
+
+    // Built-in constructor calls (vec2, vec3, vec4, etc.)
+    Value evalBuiltinConstructor(const std::string& name, const std::vector<Value>& args);
+    bool isBuiltinConstructor(const std::string& name) const;
+
+    // Statement executors
+    void execBlock(const ast::BlockStmt& stmt);
+    void execIf(const ast::IfStmt& stmt);
+    void execFor(const ast::ForStmt& stmt);
+    void execWhile(const ast::WhileStmt& stmt);
+    void execVarDecl(const ast::VarDeclStmt& stmt);
+    void execReturn(const ast::ReturnStmt& stmt);
+
+    // Vector binary operations
+    Value evalVecBinaryOp(TokenKind op, const Value& lhs, const Value& rhs);
+
+    // Assignment into l-values
+    void assignToExpr(const ast::Expression& target, const Value& val);
+
+    VMContext& m_ctx;
+
+    // Owned translation units (to keep ASTs alive)
+    std::vector<std::unique_ptr<ast::TranslationUnit>> m_units;
+};
+
+} // namespace vm
+} // namespace slim

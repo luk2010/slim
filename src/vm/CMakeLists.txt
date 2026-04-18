@@ -1,0 +1,17 @@
+add_library(slim_vm STATIC
+    Value.cpp
+    VMContext.cpp
+    IncludeResolver.cpp
+    VM.cpp
+    JIT.cpp
+)
+
+target_include_directories(slim_vm PUBLIC
+    ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(slim_vm PUBLIC slim::core)
+
+target_compile_features(slim_vm PUBLIC cxx_std_20)
+
+add_library(slim::vm ALIAS slim_vm)

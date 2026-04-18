@@ -1,0 +1,24 @@
+// vm_example.slim — A program that demonstrates VM execution
+// Run with: slimc vm_example.slim --run
+
+func factorial(n: int) -> int {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+func main() -> int {
+    var v: vec3 = vec3(1.0, 2.0, 3.0);
+    print("Hello from Slim VM!");
+    print("vec3.y =", v.y);
+    print("5! =", factorial(5));
+
+    var sum: int = 0;
+    for (var i: int = 1; i <= 10; i = i + 1) {
+        sum = sum + i;
+    }
+    print("sum(1..10) =", sum);
+
+    return sum;
+}

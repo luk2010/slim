@@ -4,10 +4,14 @@
 #include "slim/plugin/PluginRegistry.h"
 #include "slim/backends/GLSLBackend.h"
 #include "slim/backends/CppBackend.h"
+#include "slim/vm/VM.h"
+#include "slim/vm/VMContext.h"
+#include "slim/vm/Value.h"
 
 #include <cassert>
 #include <iostream>
 #include <sstream>
+#include <cmath>
 
 // ─── Lexer tests ────────────────────────────────────────────────────
 
@@ -190,6 +194,148 @@ void testPluginRegistry() {
     std::cout << "  [PASS] testPluginRegistry\n";
 }
 
+// ─── VM tests ───────────────────────────────────────────────────────
+
+void testVMArithmetic() {
+    std::string src = R"(
+        func main() -> int {
+            var a: int = 10;
+            var b: int = 3;
+            return a + b * 2;
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 16);
+
+    std::cout << "  [PASS] testVMArithmetic\n";
+}
+
+void testVMNativeFunction() {
+    std::string src = R"(
+        func main() -> float {
+            return square(5.0);
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    ctx.bindFunction("square", [](slim::vm::VMContext&, const std::vector<slim::vm::Value>& args) -> slim::vm::Value {
+        double v = args[0].toNumber();
+        return slim::vm::Value::makeFloat(v * v);
+    });
+
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Float);
+    assert(std::abs(result.floatVal - 25.0) < 0.001);
+
+    std::cout << "  [PASS] testVMNativeFunction\n";
+}
+
+void testVMContextBinding() {
+    std::string src = R"(
+        func main() -> float {
+            return screenWidth + 1.0;
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    ctx.bindValue("screenWidth", slim::vm::Value::makeFloat(1920.0));
+
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Float);
+    assert(std::abs(result.floatVal - 1921.0) < 0.001);
+
+    std::cout << "  [PASS] testVMContextBinding\n";
+}
+
+void testVMVectorOps() {
+    std::string src = R"(
+        func main() -> float {
+            var v: vec3 = vec3(1.0, 2.0, 3.0);
+            return v.y;
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Float);
+    assert(std::abs(result.floatVal - 2.0) < 0.001);
+
+    std::cout << "  [PASS] testVMVectorOps\n";
+}
+
+void testVMControlFlow() {
+    std::string src = R"(
+        func main() -> int {
+            var sum: int = 0;
+            for (var i: int = 0; i < 5; i = i + 1) {
+                sum = sum + i;
+            }
+            return sum;
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 10);
+
+    std::cout << "  [PASS] testVMControlFlow\n";
+}
+
+void testVMFunctionCalls() {
+    std::string src = R"(
+        func add(a: int, b: int) -> int {
+            return a + b;
+        }
+        func main() -> int {
+            return add(3, 4);
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 7);
+
+    std::cout << "  [PASS] testVMFunctionCalls\n";
+}
+
+void testVMIfElse() {
+    std::string src = R"(
+        func main() -> int {
+            var x: int = 10;
+            if (x > 5) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+    )";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.intVal == 1);
+
+    std::cout << "  [PASS] testVMIfElse\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -210,6 +356,15 @@ int main() {
     testGLSLBackend();
     testCppBackend();
     testPluginRegistry();
+
+    std::cout << "\nVM:\n";
+    testVMArithmetic();
+    testVMNativeFunction();
+    testVMContextBinding();
+    testVMVectorOps();
+    testVMControlFlow();
+    testVMFunctionCalls();
+    testVMIfElse();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

@@ -21,6 +21,9 @@ add_subdirectory(src/core)
 # Plugin system
 add_subdirectory(src/plugin)
 
+# VM (interpreter + JIT)
+add_subdirectory(src/vm)
+
 # Backend modules
 if(SLIM_BUILD_BACKENDS)
     add_subdirectory(src/backends/glsl)
