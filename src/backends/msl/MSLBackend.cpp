@@ -154,4 +154,27 @@ void MSLBackend::indent() {
     for (int i = 0; i < m_indentLevel; i++) *m_out << "    ";
 }
 
+void MSLBackend::visit(const ast::ThisExpr&) {
+    *m_out << "/* this */";
+}
+
+void MSLBackend::visit(const ast::ClassDecl& decl) {
+    // MSL has no classes — flatten to struct
+    *m_out << "struct " << decl.name << " {\n";
+    m_indentLevel++;
+    for (auto& member : decl.members) {
+        if (member.field) {
+            indent();
+            *m_out << mapType(member.field->type.name) << " "
+                   << member.field->name << ";\n";
+        }
+    }
+    m_indentLevel--;
+    *m_out << "};\n\n";
+}
+
+void MSLBackend::visit(const ast::TypedefDecl& decl) {
+    *m_out << "using " << decl.newName << " = " << mapType(decl.aliasedType.name) << ";\n";
+}
+
 } // namespace slim

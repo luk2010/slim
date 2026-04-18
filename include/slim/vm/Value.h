@@ -14,6 +14,7 @@ namespace vm {
 
 // Forward declarations
 class VMContext;
+struct GCObject;
 
 /// The types a Slim runtime value can hold.
 enum class ValueType {
@@ -30,6 +31,7 @@ enum class ValueType {
     Array,
     Function,       // A Slim function (AST-backed)
     NativeFunction, // A C++ native function bound into context
+    Instance,       // A class instance (className + fields)
 };
 
 /// A runtime value in the Slim VM.
@@ -58,6 +60,9 @@ struct Value {
 
     // Slim function reference (name for lookup in the VM)
     std::string functionName;
+
+    // GC-managed class instance (owned by GarbageCollector)
+    GCObject* gcObject = nullptr;
 
     // ─── Constructors ───────────────────────────────────────────
 
@@ -102,6 +107,13 @@ struct Value {
         Value r;
         r.type = ValueType::Function;
         r.functionName = name;
+        return r;
+    }
+
+    static Value makeInstance(GCObject* obj) {
+        Value r;
+        r.type = ValueType::Instance;
+        r.gcObject = obj;
         return r;
     }
 

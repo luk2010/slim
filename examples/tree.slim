@@ -1,0 +1,63 @@
+// tree.slim — Demonstrates GC-managed class instances with parent↔child
+// reference cycles. Without a garbage collector the parent/child cycle
+// would leak memory; the mark-and-sweep GC handles it.
+
+class Node {
+public:
+    value: int;
+    parent: void;
+    left: void;
+    right: void;
+
+    init(v: int) {
+        this.value  = v;
+        this.parent = 0;
+        this.left   = 0;
+        this.right  = 0;
+    }
+
+    func setLeft(child: Node) {
+        this.left   = child;
+        child.parent = this;   // creates cycle: child → parent → … → child
+    }
+
+    func setRight(child: Node) {
+        this.right   = child;
+        child.parent = this;
+    }
+
+    func sum() -> int {
+        var s = this.value;
+        if (this.left) {
+            s = s + this.left.sum();
+        }
+        if (this.right) {
+            s = s + this.right.sum();
+        }
+        return s;
+    }
+}
+
+func main() -> int {
+    //        root(1)
+    //       /       \
+    //     a(10)    b(20)
+    //    /    \
+    //  c(100) d(200)
+
+    var root = Node(1);
+    var a    = Node(10);
+    var b    = Node(20);
+    var c    = Node(100);
+    var d    = Node(200);
+
+    root.setLeft(a);
+    root.setRight(b);
+    a.setLeft(c);
+    a.setRight(d);
+
+    // Every child has a parent reference back up the tree (cycle).
+    // The GC can still reclaim the whole graph when it becomes unreachable.
+
+    return root.sum();   // 1 + 10 + 20 + 100 + 200 = 331
+}

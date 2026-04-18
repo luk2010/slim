@@ -139,6 +139,16 @@ const ast::StructDecl* VMContext::findStruct(const std::string& name) const {
     return nullptr;
 }
 
+void VMContext::registerClass(const std::string& name, const ast::ClassDecl* decl) {
+    m_classes[name] = decl;
+}
+
+const ast::ClassDecl* VMContext::findClass(const std::string& name) const {
+    auto it = m_classes.find(name);
+    if (it != m_classes.end()) return it->second;
+    return nullptr;
+}
+
 void VMContext::registerModule(const std::string& moduleName, const ast::ModuleDecl* decl) {
     for (auto& d : decl->declarations) {
         if (d->kind == ast::DeclKind::Function) {
@@ -191,6 +201,31 @@ Value* VMContext::resolve(const std::string& name) {
     }
 
     return nullptr;
+}
+
+// ─── Garbage Collection ─────────────────────────────────────────────
+
+std::vector<Value*> VMContext::getAllRoots() {
+    std::vector<Value*> roots;
+
+    // Globals
+    for (auto& [name, val] : m_globals) {
+        roots.push_back(&val);
+    }
+
+    // All scope variables
+    for (auto& scope : m_scopes) {
+        for (auto& [name, val] : scope.variables) {
+            roots.push_back(&val);
+        }
+    }
+
+    return roots;
+}
+
+void VMContext::collectGarbage() {
+    auto roots = getAllRoots();
+    m_gc.collectGarbage(roots);
 }
 
 } // namespace vm

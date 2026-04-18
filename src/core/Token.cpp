@@ -34,6 +34,17 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KwFragment:     return "fragment";
         case TokenKind::KwCompute:      return "compute";
         case TokenKind::KwKernel:       return "kernel";
+        case TokenKind::KwClass:        return "class";
+        case TokenKind::KwPublic:       return "public";
+        case TokenKind::KwProtected:    return "protected";
+        case TokenKind::KwPrivate:      return "private";
+        case TokenKind::KwVirtual:      return "virtual";
+        case TokenKind::KwOverride:     return "override";
+        case TokenKind::KwInit:         return "init";
+        case TokenKind::KwDeinit:       return "deinit";
+        case TokenKind::KwTypedef:      return "typedef";
+        case TokenKind::KwThis:         return "this";
+        case TokenKind::KwSuper:        return "super";
         case TokenKind::KwInt:          return "int";
         case TokenKind::KwFloat:        return "float";
         case TokenKind::KwBool:         return "bool";

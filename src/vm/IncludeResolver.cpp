@@ -111,6 +111,20 @@ void IncludeResolver::registerDeclarations(const ast::TranslationUnit& unit) {
                 m_ctx.registerModule(mod.name, &mod);
                 break;
             }
+            case ast::DeclKind::Class: {
+                auto& cls = static_cast<const ast::ClassDecl&>(*decl);
+                m_ctx.registerClass(cls.name, &cls);
+                // Register class methods as ClassName.methodName
+                for (auto& member : cls.members) {
+                    if (member.method)
+                        m_ctx.registerFunction(cls.name + "." + member.method->name, member.method.get());
+                    if (member.constructor)
+                        m_ctx.registerFunction(cls.name + ".init", member.constructor.get());
+                    if (member.destructor)
+                        m_ctx.registerFunction(cls.name + ".deinit", member.destructor.get());
+                }
+                break;
+            }
             default:
                 break;
         }

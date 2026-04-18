@@ -42,6 +42,7 @@ enum class ExprKind {
     MemberAccess,
     Index,
     Cast,
+    This,
 };
 
 struct Expression {
@@ -133,6 +134,11 @@ struct CastExpr : Expression {
     CastExpr(TypeRef type, ExprPtr operand, SourceLocation loc)
         : Expression(ExprKind::Cast, std::move(loc)),
           targetType(std::move(type)), operand(std::move(operand)) {}
+};
+
+struct ThisExpr : Expression {
+    ThisExpr(SourceLocation loc)
+        : Expression(ExprKind::This, std::move(loc)) {}
 };
 
 // ─── Statements ─────────────────────────────────────────────────────
@@ -247,6 +253,8 @@ enum class DeclKind {
     Module,
     Import,
     GlobalVar,
+    Class,
+    Typedef,
 };
 
 struct Declaration {
@@ -267,6 +275,8 @@ struct FunctionDecl : Declaration {
     TypeRef returnType;
     std::unique_ptr<BlockStmt> body;
     bool isExport = false;
+    bool isVirtual = false;
+    bool isOverride = false;
 
     FunctionDecl(std::string name, std::vector<Parameter> params,
                  TypeRef ret, std::unique_ptr<BlockStmt> body, SourceLocation loc)
@@ -320,6 +330,68 @@ struct GlobalVarDecl : Declaration {
         : Declaration(DeclKind::GlobalVar, std::move(loc)),
           name(std::move(name)), type(std::move(type)),
           initializer(std::move(init)), isConst(isConst) {}
+};
+
+// ─── OOP Declarations ──────────────────────────────────────────────
+
+enum class AccessSpecifier {
+    Public,
+    Protected,
+    Private,
+};
+
+/// A base class reference with access specifier for inheritance.
+struct BaseClass {
+    std::string name;
+    AccessSpecifier access = AccessSpecifier::Public;
+    SourceLocation location;
+};
+
+/// A member within a class (field, method, constructor, or destructor).
+struct ClassMember {
+    AccessSpecifier access = AccessSpecifier::Private;
+
+    // Exactly one of these is set:
+    std::unique_ptr<FunctionDecl> method;     // regular method
+    std::unique_ptr<FunctionDecl> constructor; // init(...)
+    std::unique_ptr<FunctionDecl> destructor;  // deinit()
+    std::unique_ptr<StructField>  field;      // data member
+};
+
+/// Class declaration with inheritance and access control.
+///
+/// Syntax:
+///   class Dog : public Animal, public Named {
+///   public:
+///       breed: string;
+///       init(name: string) { ... }
+///       deinit() { ... }
+///       virtual func speak() -> string { ... }
+///       override func speak() -> string { ... }
+///   protected:
+///       age: int;
+///   }
+struct ClassDecl : Declaration {
+    std::string name;
+    std::vector<BaseClass> bases;
+    std::vector<ClassMember> members;
+    bool isExport = false;
+
+    ClassDecl(std::string name, std::vector<BaseClass> bases,
+              std::vector<ClassMember> members, SourceLocation loc)
+        : Declaration(DeclKind::Class, std::move(loc)),
+          name(std::move(name)), bases(std::move(bases)),
+          members(std::move(members)) {}
+};
+
+/// Typedef declaration: typedef NewName = ExistingType;
+struct TypedefDecl : Declaration {
+    std::string newName;
+    TypeRef aliasedType;
+
+    TypedefDecl(std::string newName, TypeRef aliased, SourceLocation loc)
+        : Declaration(DeclKind::Typedef, std::move(loc)),
+          newName(std::move(newName)), aliasedType(std::move(aliased)) {}
 };
 
 // ─── Translation Unit (root) ───────────────────────────────────────

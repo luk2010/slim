@@ -43,6 +43,17 @@ enum class TokenKind : uint16_t {
     KwFragment,   // fragment
     KwCompute,    // compute
     KwKernel,     // kernel
+    KwClass,      // class
+    KwPublic,     // public
+    KwProtected,  // protected
+    KwPrivate,    // private
+    KwVirtual,    // virtual
+    KwOverride,   // override
+    KwInit,       // init
+    KwDeinit,     // deinit
+    KwTypedef,    // typedef
+    KwThis,       // this
+    KwSuper,      // super
 
     // Type keywords
     KwInt,        // int

@@ -165,4 +165,27 @@ void HLSLBackend::indent() {
     for (int i = 0; i < m_indentLevel; i++) *m_out << "    ";
 }
 
+void HLSLBackend::visit(const ast::ThisExpr&) {
+    *m_out << "/* this */";
+}
+
+void HLSLBackend::visit(const ast::ClassDecl& decl) {
+    // HLSL has no classes — flatten to struct
+    *m_out << "struct " << decl.name << " {\n";
+    m_indentLevel++;
+    for (auto& member : decl.members) {
+        if (member.field) {
+            indent();
+            *m_out << mapType(member.field->type.name) << " "
+                   << member.field->name << ";\n";
+        }
+    }
+    m_indentLevel--;
+    *m_out << "};\n\n";
+}
+
+void HLSLBackend::visit(const ast::TypedefDecl& decl) {
+    *m_out << "typedef " << mapType(decl.aliasedType.name) << " " << decl.newName << ";\n";
+}
+
 } // namespace slim

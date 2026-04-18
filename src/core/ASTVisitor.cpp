@@ -12,6 +12,8 @@ void ASTVisitor::visitDecl(const Declaration& decl) {
         case DeclKind::Module:    visit(static_cast<const ModuleDecl&>(decl)); break;
         case DeclKind::Import:    visit(static_cast<const ImportDecl&>(decl)); break;
         case DeclKind::GlobalVar: visit(static_cast<const GlobalVarDecl&>(decl)); break;
+        case DeclKind::Class:     visit(static_cast<const ClassDecl&>(decl)); break;
+        case DeclKind::Typedef:   visit(static_cast<const TypedefDecl&>(decl)); break;
     }
 }
 
@@ -40,6 +42,7 @@ void ASTVisitor::visitExpr(const Expression& expr) {
         case ExprKind::MemberAccess:  visit(static_cast<const MemberAccessExpr&>(expr)); break;
         case ExprKind::Index:         visit(static_cast<const IndexExpr&>(expr)); break;
         case ExprKind::Cast:          visit(static_cast<const CastExpr&>(expr)); break;
+        case ExprKind::This:          visit(static_cast<const ThisExpr&>(expr)); break;
     }
 }
 
@@ -138,6 +141,18 @@ void ASTVisitor::visit(const IndexExpr& expr) {
 void ASTVisitor::visit(const CastExpr& expr) {
     visitExpr(*expr.operand);
 }
+
+void ASTVisitor::visit(const ThisExpr&) {}
+
+void ASTVisitor::visit(const ClassDecl& decl) {
+    for (auto& member : decl.members) {
+        if (member.method)       visit(*member.method);
+        if (member.constructor)  visit(*member.constructor);
+        if (member.destructor)   visit(*member.destructor);
+    }
+}
+
+void ASTVisitor::visit(const TypedefDecl&) {}
 
 } // namespace ast
 } // namespace slim

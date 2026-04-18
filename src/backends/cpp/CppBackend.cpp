@@ -158,4 +158,87 @@ void CppBackend::indent() {
     for (int i = 0; i < m_indentLevel; i++) *m_out << "    ";
 }
 
+void CppBackend::visit(const ast::ThisExpr&) {
+    *m_out << "this";
+}
+
+void CppBackend::visit(const ast::ClassDecl& decl) {
+    *m_out << "class " << decl.name;
+    if (!decl.bases.empty()) {
+        *m_out << " : ";
+        for (size_t i = 0; i < decl.bases.size(); i++) {
+            if (i > 0) *m_out << ", ";
+            switch (decl.bases[i].access) {
+                case ast::AccessSpecifier::Public:    *m_out << "public "; break;
+                case ast::AccessSpecifier::Protected: *m_out << "protected "; break;
+                case ast::AccessSpecifier::Private:   *m_out << "private "; break;
+            }
+            *m_out << decl.bases[i].name;
+        }
+    }
+    *m_out << " {\n";
+    m_indentLevel++;
+
+    auto currentAccess = ast::AccessSpecifier::Private; // C++ default
+    for (auto& member : decl.members) {
+        if (member.access != currentAccess) {
+            currentAccess = member.access;
+            m_indentLevel--;
+            indent();
+            switch (currentAccess) {
+                case ast::AccessSpecifier::Public:    *m_out << "public:\n"; break;
+                case ast::AccessSpecifier::Protected: *m_out << "protected:\n"; break;
+                case ast::AccessSpecifier::Private:   *m_out << "private:\n"; break;
+            }
+            m_indentLevel++;
+        }
+        if (member.field) {
+            indent();
+            *m_out << mapType(member.field->type.name) << " " << member.field->name << ";\n";
+        }
+        if (member.constructor) {
+            indent();
+            *m_out << decl.name << "(";
+            for (size_t i = 0; i < member.constructor->params.size(); i++) {
+                if (i > 0) *m_out << ", ";
+                *m_out << mapType(member.constructor->params[i].type.name)
+                       << " " << member.constructor->params[i].name;
+            }
+            *m_out << ") ";
+            if (member.constructor->body) visit(*member.constructor->body);
+            *m_out << "\n";
+        }
+        if (member.destructor) {
+            indent();
+            *m_out << "~" << decl.name << "() ";
+            if (member.destructor->body) visit(*member.destructor->body);
+            *m_out << "\n";
+        }
+        if (member.method) {
+            indent();
+            if (member.method->isVirtual) *m_out << "virtual ";
+            *m_out << mapType(member.method->returnType.name) << " "
+                   << member.method->name << "(";
+            for (size_t i = 0; i < member.method->params.size(); i++) {
+                if (i > 0) *m_out << ", ";
+                *m_out << mapType(member.method->params[i].type.name)
+                       << " " << member.method->params[i].name;
+            }
+            *m_out << ")";
+            if (member.method->isOverride) *m_out << " override";
+            *m_out << " ";
+            if (member.method->body) visit(*member.method->body);
+            *m_out << "\n";
+        }
+    }
+
+    m_indentLevel--;
+    indent();
+    *m_out << "};\n\n";
+}
+
+void CppBackend::visit(const ast::TypedefDecl& decl) {
+    *m_out << "using " << decl.newName << " = " << mapType(decl.aliasedType.name) << ";\n";
+}
+
 } // namespace slim

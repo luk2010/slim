@@ -336,6 +336,259 @@ void testVMIfElse() {
     std::cout << "  [PASS] testVMIfElse\n";
 }
 
+// ─── OOP tests ──────────────────────────────────────────────────────
+
+void testParserClass() {
+    std::string src = R"(
+class Animal {
+public:
+    name: string;
+    init(name: string) {
+        this.name = name;
+    }
+    deinit() { }
+    virtual func speak() -> string {
+        return "...";
+    }
+protected:
+    age: int;
+}
+)";
+
+    slim::DiagnosticEngine diag;
+    slim::Lexer lexer(src);
+    auto tokens = lexer.tokenize();
+    slim::Parser parser(std::move(tokens), diag);
+    auto unit = parser.parse();
+
+    assert(!diag.hasErrors());
+    assert(unit.declarations.size() == 1);
+    assert(unit.declarations[0]->kind == slim::ast::DeclKind::Class);
+
+    auto& cls = static_cast<slim::ast::ClassDecl&>(*unit.declarations[0]);
+    assert(cls.name == "Animal");
+    assert(cls.bases.empty());
+    // Should have: name field, init, deinit, speak method, age field = 5 members
+    assert(cls.members.size() == 5);
+
+    std::cout << "  [PASS] testParserClass\n";
+}
+
+void testParserClassInheritance() {
+    std::string src = R"(
+class Dog : public Animal, protected Named {
+public:
+    override func speak() -> string {
+        return "Woof!";
+    }
+}
+)";
+
+    slim::DiagnosticEngine diag;
+    slim::Lexer lexer(src);
+    auto tokens = lexer.tokenize();
+    slim::Parser parser(std::move(tokens), diag);
+    auto unit = parser.parse();
+
+    assert(!diag.hasErrors());
+    auto& cls = static_cast<slim::ast::ClassDecl&>(*unit.declarations[0]);
+    assert(cls.name == "Dog");
+    assert(cls.bases.size() == 2);
+    assert(cls.bases[0].name == "Animal");
+    assert(cls.bases[0].access == slim::ast::AccessSpecifier::Public);
+    assert(cls.bases[1].name == "Named");
+    assert(cls.bases[1].access == slim::ast::AccessSpecifier::Protected);
+    assert(cls.members.size() == 1);
+    assert(cls.members[0].method != nullptr);
+    assert(cls.members[0].method->isOverride);
+
+    std::cout << "  [PASS] testParserClassInheritance\n";
+}
+
+void testParserTypedef() {
+    std::string src = R"(
+typedef StringAlias = string;
+)";
+
+    slim::DiagnosticEngine diag;
+    slim::Lexer lexer(src);
+    auto tokens = lexer.tokenize();
+    slim::Parser parser(std::move(tokens), diag);
+    auto unit = parser.parse();
+
+    assert(!diag.hasErrors());
+    assert(unit.declarations.size() == 1);
+    assert(unit.declarations[0]->kind == slim::ast::DeclKind::Typedef);
+
+    auto& td = static_cast<slim::ast::TypedefDecl&>(*unit.declarations[0]);
+    assert(td.newName == "StringAlias");
+    assert(td.aliasedType.name == "string");
+
+    std::cout << "  [PASS] testParserTypedef\n";
+}
+
+void testCppBackendClass() {
+    std::string src = R"(
+class Animal {
+public:
+    name: string;
+    init(name: string) {
+        this.name = name;
+    }
+    virtual func speak() -> string {
+        return "...";
+    }
+}
+)";
+
+    slim::DiagnosticEngine diag;
+    slim::Lexer lexer(src);
+    auto tokens = lexer.tokenize();
+    slim::Parser parser(std::move(tokens), diag);
+    auto unit = parser.parse();
+    assert(!diag.hasErrors());
+
+    slim::CppBackend backend;
+    std::ostringstream out;
+    bool ok = backend.emit(unit, out);
+    assert(ok);
+    std::string result = out.str();
+    // Should contain class definition
+    assert(result.find("class Animal") != std::string::npos);
+    assert(result.find("public:") != std::string::npos);
+    assert(result.find("virtual") != std::string::npos);
+    assert(result.find("Animal(") != std::string::npos);
+
+    std::cout << "  [PASS] testCppBackendClass\n";
+}
+
+void testVMClassInstance() {
+    std::string src = R"(
+class Counter {
+public:
+    count: int;
+    init(start: int) {
+        this.count = start;
+    }
+    func increment() -> int {
+        this.count = this.count + 1;
+        return this.count;
+    }
+}
+
+func main() -> int {
+    var c = Counter(10);
+    c.increment();
+    c.increment();
+    return c.count;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 12);
+
+    std::cout << "  [PASS] testVMClassInstance\n";
+}
+
+void testVMGarbageCollector() {
+    // Tree with parent↔child cycles — GC must handle this
+    std::string src = R"(
+class Node {
+public:
+    value: int;
+    parent: void;
+    left: void;
+    right: void;
+
+    init(v: int) {
+        this.value  = v;
+        this.parent = 0;
+        this.left   = 0;
+        this.right  = 0;
+    }
+
+    func setLeft(child: Node) {
+        this.left   = child;
+        child.parent = this;
+    }
+
+    func setRight(child: Node) {
+        this.right   = child;
+        child.parent = this;
+    }
+
+    func sum() -> int {
+        var s = this.value;
+        if (this.left) {
+            s = s + this.left.sum();
+        }
+        if (this.right) {
+            s = s + this.right.sum();
+        }
+        return s;
+    }
+}
+
+func main() -> int {
+    var root = Node(1);
+    var a    = Node(10);
+    var b    = Node(20);
+    var c    = Node(100);
+    var d    = Node(200);
+    root.setLeft(a);
+    root.setRight(b);
+    a.setLeft(c);
+    a.setRight(d);
+    return root.sum();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 331);
+
+    // GC managed all instances — verify no crashes during collection
+    ctx.collectGarbage();
+
+    std::cout << "  [PASS] testVMGarbageCollector\n";
+}
+
+void testVMInstanceSharing() {
+    // Verify that copying a Value shares the same GCObject
+    std::string src = R"(
+class Box {
+public:
+    val: int;
+    init(v: int) {
+        this.val = v;
+    }
+}
+
+func main() -> int {
+    var a = Box(10);
+    var b = a;
+    b.val = 99;
+    return a.val;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 99);  // shared: b.val=99 reflects on a
+
+    std::cout << "  [PASS] testVMInstanceSharing\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -365,6 +618,15 @@ int main() {
     testVMControlFlow();
     testVMFunctionCalls();
     testVMIfElse();
+
+    std::cout << "\nOOP:\n";
+    testParserClass();
+    testParserClassInheritance();
+    testParserTypedef();
+    testCppBackendClass();
+    testVMClassInstance();
+    testVMGarbageCollector();
+    testVMInstanceSharing();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

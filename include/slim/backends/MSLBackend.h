@@ -36,6 +36,9 @@ private:
     void visit(const ast::MemberAccessExpr& expr) override;
     void visit(const ast::IndexExpr& expr) override;
     void visit(const ast::CastExpr& expr) override;
+    void visit(const ast::ThisExpr& expr) override;
+    void visit(const ast::ClassDecl& decl) override;
+    void visit(const ast::TypedefDecl& decl) override;
 
     std::string mapType(const std::string& slimType) const;
     std::string mapFunctionQualifier(const ast::FunctionDecl& decl) const;

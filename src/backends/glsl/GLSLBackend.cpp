@@ -214,4 +214,29 @@ void GLSLBackend::indent() {
     for (int i = 0; i < m_indentLevel; i++) *m_out << "    ";
 }
 
+void GLSLBackend::visit(const ast::ThisExpr&) {
+    // GLSL has no 'this'; should not appear in shader code
+    *m_out << "/* this */";
+}
+
+void GLSLBackend::visit(const ast::ClassDecl& decl) {
+    // GLSL has no classes — flatten to struct with public fields/methods omitted
+    *m_out << "struct " << decl.name << " {\n";
+    m_indentLevel++;
+    for (auto& member : decl.members) {
+        if (member.field) {
+            indent();
+            *m_out << mapType(member.field->type.name) << " "
+                   << member.field->name << ";\n";
+        }
+    }
+    m_indentLevel--;
+    *m_out << "};\n\n";
+}
+
+void GLSLBackend::visit(const ast::TypedefDecl& decl) {
+    // GLSL has no typedef; emit as comment
+    *m_out << "// typedef " << decl.newName << " = " << mapType(decl.aliasedType.name) << "\n";
+}
+
 } // namespace slim

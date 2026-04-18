@@ -1,4 +1,5 @@
 #include "slim/vm/Value.h"
+#include "slim/vm/GC.h"
 
 #include <sstream>
 #include <cmath>
@@ -68,6 +69,8 @@ std::string Value::toString() const {
             ss << "<function:" << functionName << ">"; break;
         case ValueType::NativeFunction:
             ss << "<native-function>"; break;
+        case ValueType::Instance:
+            ss << "<" << (gcObject ? gcObject->className : "?") << " instance>"; break;
     }
     return ss.str();
 }
@@ -87,6 +90,7 @@ const char* valueTypeName(ValueType t) {
         case ValueType::Array:          return "array";
         case ValueType::Function:       return "function";
         case ValueType::NativeFunction: return "native-function";
+        case ValueType::Instance:       return "instance";
     }
     return "unknown";
 }

@@ -1,4 +1,5 @@
 #include "slim/vm/VM.h"
+#include "slim/vm/GC.h"
 #include "slim/vm/IncludeResolver.h"
 #include "slim/core/Lexer.h"
 #include "slim/core/Parser.h"
@@ -144,6 +145,12 @@ void VM::execDecl(const ast::Declaration& decl) {
             m_ctx.bindValue(gv.name, val);
             break;
         }
+        case ast::DeclKind::Class:
+            // Already registered by IncludeResolver
+            break;
+        case ast::DeclKind::Typedef:
+            // Type aliases are compile-time only; nothing to do at runtime
+            break;
     }
 }
 
@@ -179,8 +186,13 @@ void VM::execStmt(const ast::Statement& stmt) {
 
 void VM::execBlock(const ast::BlockStmt& stmt) {
     m_ctx.pushScope();
-    for (auto& s : stmt.statements) {
-        execStmt(*s);
+    try {
+        for (auto& s : stmt.statements) {
+            execStmt(*s);
+        }
+    } catch (...) {
+        m_ctx.popScope();
+        throw;
     }
     m_ctx.popScope();
 }
@@ -196,18 +208,23 @@ void VM::execIf(const ast::IfStmt& stmt) {
 
 void VM::execFor(const ast::ForStmt& stmt) {
     m_ctx.pushScope();
-    if (stmt.init) {
-        execStmt(*stmt.init);
-    }
-    while (true) {
-        if (stmt.condition) {
-            Value cond = evalExpr(*stmt.condition);
-            if (!cond.toBool()) break;
+    try {
+        if (stmt.init) {
+            execStmt(*stmt.init);
         }
-        execStmt(*stmt.body);
-        if (stmt.increment) {
-            evalExpr(*stmt.increment);
+        while (true) {
+            if (stmt.condition) {
+                Value cond = evalExpr(*stmt.condition);
+                if (!cond.toBool()) break;
+            }
+            execStmt(*stmt.body);
+            if (stmt.increment) {
+                evalExpr(*stmt.increment);
+            }
         }
+    } catch (...) {
+        m_ctx.popScope();
+        throw;
     }
     m_ctx.popScope();
 }
@@ -297,6 +314,13 @@ Value VM::evalExpr(const ast::Expression& expr) {
                 return Value::makeString(operand.toString());
             }
             return operand;
+        }
+
+        case ast::ExprKind::This: {
+            Value* thisVal = m_ctx.resolve("this");
+            if (thisVal) return *thisVal;
+            m_ctx.diagnostics().error(expr.location, "'this' used outside of a method");
+            return Value::makeVoid();
         }
     }
     return Value::makeVoid();
@@ -432,6 +456,58 @@ Value VM::evalCall(const ast::CallExpr& expr) {
         if (isBuiltinConstructor(id.name)) {
             return evalBuiltinConstructor(id.name, args);
         }
+
+        // Check if it's a class constructor call: ClassName(args...)
+        auto* cls = m_ctx.findClass(id.name);
+        if (cls) {
+            // Allocate instance on the GC heap
+            GCObject* obj = m_ctx.gc().allocate(id.name);
+            // Initialize default fields
+            for (auto& member : cls->members) {
+                if (member.field) {
+                    obj->fields[member.field->name] = Value::makeVoid();
+                }
+            }
+            Value instance = Value::makeInstance(obj);
+            // Call constructor (init) if exists
+            auto* ctor = m_ctx.findFunction(id.name + ".init");
+            if (ctor) {
+                callMethod(instance, id.name + ".init", args);
+            }
+            return instance;
+        }
+    }
+
+    // Method call on instance: obj.method(args) — check BEFORE evaluating callee
+    if (expr.callee->kind == ast::ExprKind::MemberAccess) {
+        auto& ma = static_cast<const ast::MemberAccessExpr&>(*expr.callee);
+        Value obj = evalExpr(*ma.object);
+        if (obj.type == ValueType::Instance && obj.gcObject) {
+            // Need to find the actual variable so mutations persist
+            Value* objRef = nullptr;
+            if (ma.object->kind == ast::ExprKind::Identifier) {
+                auto& objId = static_cast<const ast::IdentifierExpr&>(*ma.object);
+                objRef = m_ctx.resolve(objId.name);
+            }
+            if (objRef && objRef->type == ValueType::Instance && objRef->gcObject) {
+                return callMethod(*objRef, objRef->gcObject->className + "." + ma.member, args);
+            }
+            return callMethod(obj, obj.gcObject->className + "." + ma.member, args);
+        }
+        // Handle super.method(args) — super is an identifier
+        if (ma.object->kind == ast::ExprKind::Identifier) {
+            auto& objId = static_cast<const ast::IdentifierExpr&>(*ma.object);
+            if (objId.name == "super") {
+                Value* thisVal = m_ctx.resolve("this");
+                if (thisVal && thisVal->type == ValueType::Instance && thisVal->gcObject) {
+                    auto* cls = m_ctx.findClass(thisVal->gcObject->className);
+                    if (cls && !cls->bases.empty()) {
+                        std::string baseName = cls->bases[0].name;
+                        return callMethod(*thisVal, baseName + "." + ma.member, args);
+                    }
+                }
+            }
+        }
     }
 
     // Evaluate callee
@@ -499,6 +575,14 @@ Value VM::evalMemberAccess(const ast::MemberAccessExpr& expr) {
     if (obj.type == ValueType::Struct && obj.fields) {
         auto it = obj.fields->find(expr.member);
         if (it != obj.fields->end()) {
+            return it->second;
+        }
+    }
+
+    // Class instance field access (GC-managed)
+    if (obj.type == ValueType::Instance && obj.gcObject) {
+        auto it = obj.gcObject->fields.find(expr.member);
+        if (it != obj.gcObject->fields.end()) {
             return it->second;
         }
     }
@@ -664,16 +748,28 @@ void VM::assignToExpr(const ast::Expression& target, const Value& val) {
 
     if (target.kind == ast::ExprKind::MemberAccess) {
         auto& ma = static_cast<const ast::MemberAccessExpr&>(target);
-        // For struct field assignment, we need the object reference
+
+        // Resolve the object — works for identifiers, 'this', and nested accesses
+        Value* obj = nullptr;
         if (ma.object->kind == ast::ExprKind::Identifier) {
             auto& objId = static_cast<const ast::IdentifierExpr&>(*ma.object);
-            Value* obj = m_ctx.resolve(objId.name);
-            if (obj && obj->type == ValueType::Struct && obj->fields) {
+            obj = m_ctx.resolve(objId.name);
+        } else if (ma.object->kind == ast::ExprKind::This) {
+            obj = m_ctx.resolve("this");
+        }
+
+        if (obj) {
+            if (obj->type == ValueType::Struct && obj->fields) {
                 (*obj->fields)[ma.member] = val;
                 return;
             }
+            // GC-managed instance field assignment
+            if (obj->type == ValueType::Instance && obj->gcObject) {
+                obj->gcObject->fields[ma.member] = val;
+                return;
+            }
             // Vector component assignment
-            if (obj && (obj->type == ValueType::Vec2 || obj->type == ValueType::Vec3 || obj->type == ValueType::Vec4)) {
+            if (obj->type == ValueType::Vec2 || obj->type == ValueType::Vec3 || obj->type == ValueType::Vec4) {
                 if (ma.member.size() == 1) {
                     int idx = -1;
                     char c = ma.member[0];
@@ -707,6 +803,44 @@ void VM::assignToExpr(const ast::Expression& target, const Value& val) {
     }
 
     m_ctx.diagnostics().error(target.location, "invalid assignment target");
+}
+
+// ─── Method Call ────────────────────────────────────────────────────
+
+Value VM::callMethod(Value& instance, const std::string& methodName, const std::vector<Value>& args) {
+    auto* decl = m_ctx.findFunction(methodName);
+    if (!decl) {
+        SourceLocation loc;
+        m_ctx.diagnostics().error(loc, "undefined method '" + methodName + "'");
+        return Value::makeVoid();
+    }
+
+    m_ctx.pushScope();
+
+    // Bind 'this' to the instance
+    m_ctx.defineLocal("this", instance);
+
+    // Bind parameters
+    for (size_t i = 0; i < decl->params.size(); i++) {
+        Value argVal = (i < args.size()) ? args[i] : Value::makeVoid();
+        m_ctx.defineLocal(decl->params[i].name, argVal);
+    }
+
+    Value result = Value::makeVoid();
+    try {
+        if (decl->body) {
+            execBlock(*decl->body);
+        }
+    } catch (ReturnSignal& ret) {
+        result = std::move(ret.value);
+    }
+
+    // GC-managed instances share the same GCObject*, so mutations
+    // through 'this' are already visible on the caller's instance.
+    // No need to copy back fields.
+
+    m_ctx.popScope();
+    return result;
 }
 
 } // namespace vm

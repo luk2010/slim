@@ -23,6 +23,9 @@ private:
     void visit(const ast::FunctionDecl& decl) override;
     void visit(const ast::StructDecl& decl) override;
     void visit(const ast::GlobalVarDecl& decl) override;
+    void visit(const ast::ClassDecl& decl) override;
+    void visit(const ast::TypedefDecl& decl) override;
+    void visit(const ast::ThisExpr& expr) override;
 
     uint32_t nextId() { return m_nextId++; }
 

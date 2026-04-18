@@ -1,6 +1,7 @@
 #pragma once
 
 #include "slim/vm/Value.h"
+#include "slim/vm/GC.h"
 #include "slim/core/AST.h"
 #include "slim/core/Diagnostics.h"
 
@@ -80,6 +81,12 @@ public:
     /// Look up a struct by name.
     const ast::StructDecl* findStruct(const std::string& name) const;
 
+    /// Register a class declaration.
+    void registerClass(const std::string& name, const ast::ClassDecl* decl);
+
+    /// Look up a class by name.
+    const ast::ClassDecl* findClass(const std::string& name) const;
+
     // ─── Module System ──────────────────────────────────────────
 
     /// Register all declarations from a module, prefixing with module name.
@@ -106,6 +113,17 @@ public:
 
     DiagnosticEngine& diagnostics() { return m_diag; }
 
+    // ─── Garbage Collection ─────────────────────────────────────
+
+    /// Access the garbage collector.
+    GarbageCollector& gc() { return m_gc; }
+
+    /// Collect all root Values reachable from scopes and globals.
+    std::vector<Value*> getAllRoots();
+
+    /// Trigger a garbage collection cycle.
+    void collectGarbage();
+
 private:
     // User bindings
     std::unordered_map<std::string, Value> m_globals;
@@ -114,6 +132,7 @@ private:
     // AST registries (non-owning)
     std::unordered_map<std::string, const ast::FunctionDecl*> m_functions;
     std::unordered_map<std::string, const ast::StructDecl*> m_structs;
+    std::unordered_map<std::string, const ast::ClassDecl*> m_classes;
 
     // Include system
     std::vector<std::string> m_includePaths;
@@ -123,6 +142,7 @@ private:
     std::vector<Scope> m_scopes;
 
     DiagnosticEngine m_diag;
+    GarbageCollector m_gc;
 };
 
 } // namespace vm

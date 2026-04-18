@@ -4,6 +4,7 @@ add_library(slim_vm STATIC
     IncludeResolver.cpp
     VM.cpp
     JIT.cpp
+    GC.cpp
 )
 
 target_include_directories(slim_vm PUBLIC

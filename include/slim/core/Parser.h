@@ -25,6 +25,12 @@ private:
     ast::DeclPtr parseModuleDecl();
     ast::DeclPtr parseImportDecl();
     ast::DeclPtr parseGlobalVarDecl(std::vector<ast::Attribute> attrs, bool isConst);
+    ast::DeclPtr parseClassDecl(std::vector<ast::Attribute> attrs);
+    ast::DeclPtr parseTypedefDecl();
+
+    /// Parse a function with optional virtual/override modifiers.
+    ast::DeclPtr parseMethodDecl(std::vector<ast::Attribute> attrs,
+                                 bool isVirtual, bool isOverride);
 
     // Statements
     ast::StmtPtr parseStatement();

@@ -18,6 +18,8 @@ public:
     virtual void visit(const ModuleDecl& decl);
     virtual void visit(const ImportDecl& decl);
     virtual void visit(const GlobalVarDecl& decl);
+    virtual void visit(const ClassDecl& decl);
+    virtual void visit(const TypedefDecl& decl);
 
     // Statements
     virtual void visit(const ExprStmt& stmt);
@@ -40,6 +42,7 @@ public:
     virtual void visit(const MemberAccessExpr& expr);
     virtual void visit(const IndexExpr& expr);
     virtual void visit(const CastExpr& expr);
+    virtual void visit(const ThisExpr& expr);
 
 protected:
     /// Dispatch a declaration to the appropriate visit method.

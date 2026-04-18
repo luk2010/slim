@@ -82,4 +82,25 @@ void SPIRVBackend::visit(const ast::GlobalVarDecl& decl) {
     *m_out << "        %" << id << " = OpVariable ; " << decl.name << "\n";
 }
 
+void SPIRVBackend::visit(const ast::ThisExpr&) {
+    // SPIR-V has no 'this'
+}
+
+void SPIRVBackend::visit(const ast::ClassDecl& decl) {
+    // Emit as OpTypeStruct
+    auto id = nextId();
+    *m_out << "        %" << id << " = OpTypeStruct ; " << decl.name;
+    for (auto& member : decl.members) {
+        if (member.field) {
+            *m_out << " " << member.field->type.name;
+        }
+    }
+    *m_out << "\n";
+}
+
+void SPIRVBackend::visit(const ast::TypedefDecl& decl) {
+    // SPIR-V has no typedef; emit comment
+    *m_out << "        ; typedef " << decl.newName << " = " << decl.aliasedType.name << "\n";
+}
+
 } // namespace slim

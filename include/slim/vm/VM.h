@@ -48,6 +48,9 @@ public:
     /// Call a function by name with the given arguments.
     Value callFunction(const std::string& name, const std::vector<Value>& args);
 
+    /// Call a method on a class instance.
+    Value callMethod(Value& instance, const std::string& methodName, const std::vector<Value>& args);
+
     /// Execute all top-level global variable declarations.
     void executeGlobals();
 

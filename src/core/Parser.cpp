@@ -45,6 +45,14 @@ ast::DeclPtr Parser::parseDeclaration() {
             return decl;
         }
 
+        if (check(TokenKind::KwClass)) {
+            auto decl = parseClassDecl(std::move(attrs));
+            if (decl && isExport) {
+                static_cast<ast::ClassDecl*>(decl.get())->isExport = true;
+            }
+            return decl;
+        }
+
         if (check(TokenKind::KwVar)) {
             auto decl = parseGlobalVarDecl(std::move(attrs), false);
             if (decl && isExport) {
@@ -64,8 +72,10 @@ ast::DeclPtr Parser::parseDeclaration() {
 
     if (check(TokenKind::KwFunc))   return parseFunctionDecl(std::move(attrs));
     if (check(TokenKind::KwStruct)) return parseStructDecl(std::move(attrs));
+    if (check(TokenKind::KwClass))  return parseClassDecl(std::move(attrs));
     if (check(TokenKind::KwModule)) return parseModuleDecl();
     if (check(TokenKind::KwImport)) return parseImportDecl();
+    if (check(TokenKind::KwTypedef)) return parseTypedefDecl();
     if (check(TokenKind::KwVar))    return parseGlobalVarDecl(std::move(attrs), false);
     if (check(TokenKind::KwLet) || check(TokenKind::KwConst))
         return parseGlobalVarDecl(std::move(attrs), true);
@@ -183,6 +193,168 @@ ast::DeclPtr Parser::parseGlobalVarDecl(std::vector<ast::Attribute> attrs, bool 
         std::move(name), std::move(type), std::move(init), isConst, std::move(loc));
     decl->attributes = std::move(attrs);
     return decl;
+}
+
+// ─── Class / Typedef / Method Declarations ──────────────────────────
+
+ast::DeclPtr Parser::parseClassDecl(std::vector<ast::Attribute> attrs) {
+    auto loc = current().location;
+    expect(TokenKind::KwClass, "expected 'class'");
+    auto name = expect(TokenKind::Identifier, "expected class name").value;
+
+    // Parse optional base classes: class Dog : public Animal, protected Named { ... }
+    std::vector<ast::BaseClass> bases;
+    if (match(TokenKind::Colon)) {
+        do {
+            ast::BaseClass base;
+            base.location = current().location;
+            // Access specifier (default: public)
+            if (match(TokenKind::KwPublic))         base.access = ast::AccessSpecifier::Public;
+            else if (match(TokenKind::KwProtected))  base.access = ast::AccessSpecifier::Protected;
+            else if (match(TokenKind::KwPrivate))    base.access = ast::AccessSpecifier::Private;
+            else                                      base.access = ast::AccessSpecifier::Public;
+            base.name = expect(TokenKind::Identifier, "expected base class name").value;
+            bases.push_back(std::move(base));
+        } while (match(TokenKind::Comma));
+    }
+
+    expect(TokenKind::LBrace, "expected '{'");
+
+    // Parse class body: access sections with members
+    std::vector<ast::ClassMember> members;
+    auto currentAccess = ast::AccessSpecifier::Private; // default
+
+    while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        // Check for access specifier label:  public: / protected: / private:
+        if ((check(TokenKind::KwPublic) || check(TokenKind::KwProtected) ||
+             check(TokenKind::KwPrivate)) && peek().kind == TokenKind::Colon) {
+            if (check(TokenKind::KwPublic))         currentAccess = ast::AccessSpecifier::Public;
+            else if (check(TokenKind::KwProtected))  currentAccess = ast::AccessSpecifier::Protected;
+            else                                      currentAccess = ast::AccessSpecifier::Private;
+            advance(); // consume the keyword
+            advance(); // consume the colon
+            continue;
+        }
+
+        auto memberAttrs = parseAttributes();
+
+        // Constructor: init(...) { ... }
+        if (check(TokenKind::KwInit)) {
+            auto ctorLoc = current().location;
+            advance(); // consume 'init'
+            auto params = parseParameterList();
+            auto body = parseBlockStmt();
+            auto block = std::unique_ptr<ast::BlockStmt>(
+                static_cast<ast::BlockStmt*>(body.release()));
+            auto ctor = std::make_unique<ast::FunctionDecl>(
+                "init", std::move(params), ast::TypeRef{"void"}, std::move(block), std::move(ctorLoc));
+            ctor->attributes = std::move(memberAttrs);
+
+            ast::ClassMember member;
+            member.access = currentAccess;
+            member.constructor = std::move(ctor);
+            members.push_back(std::move(member));
+            continue;
+        }
+
+        // Destructor: deinit() { ... }
+        if (check(TokenKind::KwDeinit)) {
+            auto dtorLoc = current().location;
+            advance(); // consume 'deinit'
+            expect(TokenKind::LParen, "expected '(' after 'deinit'");
+            expect(TokenKind::RParen, "expected ')' after 'deinit('");
+            auto body = parseBlockStmt();
+            auto block = std::unique_ptr<ast::BlockStmt>(
+                static_cast<ast::BlockStmt*>(body.release()));
+            auto dtor = std::make_unique<ast::FunctionDecl>(
+                "deinit", std::vector<ast::Parameter>{}, ast::TypeRef{"void"}, std::move(block), std::move(dtorLoc));
+            dtor->attributes = std::move(memberAttrs);
+
+            ast::ClassMember member;
+            member.access = currentAccess;
+            member.destructor = std::move(dtor);
+            members.push_back(std::move(member));
+            continue;
+        }
+
+        // virtual / override modifiers
+        bool isVirtual = false, isOverride = false;
+        if (check(TokenKind::KwVirtual)) { isVirtual = true; advance(); }
+        if (check(TokenKind::KwOverride)) { isOverride = true; advance(); }
+
+        // Method: [virtual|override] func name(...) -> Type { ... }
+        if (check(TokenKind::KwFunc)) {
+            auto methodDecl = parseMethodDecl(std::move(memberAttrs), isVirtual, isOverride);
+            ast::ClassMember member;
+            member.access = currentAccess;
+            member.method = std::unique_ptr<ast::FunctionDecl>(
+                static_cast<ast::FunctionDecl*>(methodDecl.release()));
+            members.push_back(std::move(member));
+            continue;
+        }
+
+        // Field: name: Type;
+        auto fieldLoc = current().location;
+        auto fieldName = expect(TokenKind::Identifier, "expected field name").value;
+        expect(TokenKind::Colon, "expected ':' after field name");
+        auto fieldType = parseTypeRef();
+        match(TokenKind::Semicolon);
+
+        auto field = std::make_unique<ast::StructField>();
+        field->name = std::move(fieldName);
+        field->type = std::move(fieldType);
+        field->location = std::move(fieldLoc);
+        field->attributes = std::move(memberAttrs);
+
+        ast::ClassMember member;
+        member.access = currentAccess;
+        member.field = std::move(field);
+        members.push_back(std::move(member));
+    }
+
+    expect(TokenKind::RBrace, "expected '}'");
+
+    auto decl = std::make_unique<ast::ClassDecl>(
+        std::move(name), std::move(bases), std::move(members), std::move(loc));
+    decl->attributes = std::move(attrs);
+    return decl;
+}
+
+ast::DeclPtr Parser::parseMethodDecl(std::vector<ast::Attribute> attrs,
+                                     bool isVirtual, bool isOverride) {
+    auto loc = current().location;
+    expect(TokenKind::KwFunc, "expected 'func'");
+    auto name = expect(TokenKind::Identifier, "expected method name").value;
+    auto params = parseParameterList();
+
+    ast::TypeRef retType;
+    if (match(TokenKind::Arrow)) {
+        retType = parseTypeRef();
+    } else {
+        retType.name = "void";
+    }
+
+    auto body = parseBlockStmt();
+    auto block = std::unique_ptr<ast::BlockStmt>(
+        static_cast<ast::BlockStmt*>(body.release()));
+
+    auto decl = std::make_unique<ast::FunctionDecl>(
+        std::move(name), std::move(params), std::move(retType),
+        std::move(block), std::move(loc));
+    decl->attributes = std::move(attrs);
+    decl->isVirtual = isVirtual;
+    decl->isOverride = isOverride;
+    return decl;
+}
+
+ast::DeclPtr Parser::parseTypedefDecl() {
+    auto loc = current().location;
+    expect(TokenKind::KwTypedef, "expected 'typedef'");
+    auto newName = expect(TokenKind::Identifier, "expected typedef name").value;
+    expect(TokenKind::Equal, "expected '=' after typedef name");
+    auto aliased = parseTypeRef();
+    match(TokenKind::Semicolon);
+    return std::make_unique<ast::TypedefDecl>(std::move(newName), std::move(aliased), std::move(loc));
 }
 
 // ─── Statements ─────────────────────────────────────────────────────
@@ -518,6 +690,18 @@ ast::ExprPtr Parser::parsePrimary() {
         auto name = current().value;
         advance();
         return std::make_unique<ast::IdentifierExpr>(std::move(name), std::move(loc));
+    }
+
+    // this
+    if (check(TokenKind::KwThis)) {
+        advance();
+        return std::make_unique<ast::ThisExpr>(std::move(loc));
+    }
+
+    // super — treated as an identifier so super.init(...) works via MemberAccess
+    if (check(TokenKind::KwSuper)) {
+        advance();
+        return std::make_unique<ast::IdentifierExpr>("super", std::move(loc));
     }
 
     if (match(TokenKind::LParen)) {
