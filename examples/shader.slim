@@ -1,0 +1,28 @@
+// Example Slim shader: a basic vertex/fragment pair.
+
+struct VertexInput {
+    position: vec3;
+    normal: vec3;
+    uv: vec2;
+}
+
+struct VertexOutput {
+    position: vec4;
+    normal: vec3;
+    uv: vec2;
+}
+
+@vertex
+func vertexMain(in input: VertexInput, uniform mvp: mat4) -> VertexOutput {
+    var result: VertexOutput;
+    result.position = mvp * vec4(input.position, 1.0);
+    result.normal = input.normal;
+    result.uv = input.uv;
+    return result;
+}
+
+@fragment
+func fragmentMain(in input: VertexOutput) -> vec4 {
+    var color: vec3 = input.normal * 0.5 + 0.5;
+    return vec4(color, 1.0);
+}

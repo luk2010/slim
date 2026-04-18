@@ -1,0 +1,18 @@
+// Example Slim program: a simple CPU-side utility.
+
+module math {
+    func clamp(x: float, lo: float, hi: float) -> float {
+        if (x < lo) { return lo; }
+        if (x > hi) { return hi; }
+        return x;
+    }
+
+    func lerp(a: float, b: float, t: float) -> float {
+        return a + (b - a) * t;
+    }
+}
+
+export func main() -> int {
+    var result: float = math.lerp(0.0, 10.0, 0.5);
+    return 0;
+}
