@@ -92,6 +92,13 @@ public:
     /// Register all declarations from a module, prefixing with module name.
     void registerModule(const std::string& moduleName, const ast::ModuleDecl* decl);
 
+    /// Register a built-in (virtual) module name so that `import "name"` succeeds
+    /// without a backing file on disk.
+    void registerBuiltinModule(const std::string& name);
+
+    /// Check whether a module name is a registered built-in module.
+    bool isBuiltinModule(const std::string& name) const;
+
     // ─── Scope Management ───────────────────────────────────────
 
     /// Push a new local scope.
@@ -137,6 +144,7 @@ private:
     // Include system
     std::vector<std::string> m_includePaths;
     std::unordered_set<std::string> m_includedFiles;
+    std::unordered_set<std::string> m_builtinModules;
 
     // Scope stack
     std::vector<Scope> m_scopes;

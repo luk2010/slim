@@ -36,6 +36,12 @@ std::vector<std::unique_ptr<ast::TranslationUnit>> IncludeResolver::resolveImpor
     for (auto& decl : unit.declarations) {
         if (decl->kind == ast::DeclKind::Import) {
             auto& imp = static_cast<const ast::ImportDecl&>(*decl);
+
+            // Built-in modules (e.g. "std") are already registered — just skip.
+            if (m_ctx.isBuiltinModule(imp.modulePath)) {
+                continue;
+            }
+
             std::string resolved = m_ctx.resolveInclude(imp.modulePath, unit.filename);
 
             if (resolved.empty()) {

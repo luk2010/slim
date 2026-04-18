@@ -1,0 +1,28 @@
+// Standard library example — memory allocation, console output, assertions
+import "std";
+
+func main() -> int {
+    // ─── Console Output ────────────────────────────────────────
+    std.print("Hello");
+    std.println(", world!");
+    std.println("The answer is", 42);
+
+    // ─── Memory Allocation ─────────────────────────────────────
+    var buffer = std.alloc(10);
+    std.println("Allocated buffer of size:", std.sizeof(buffer));
+
+    // ─── Deallocation ──────────────────────────────────────────
+    std.free(buffer);
+    std.println("After free, size:", std.sizeof(buffer));
+
+    // ─── String sizeof ─────────────────────────────────────────
+    var name = "Slim";
+    std.println("Length of", name, "is", std.sizeof(name));
+
+    // ─── Assertions ────────────────────────────────────────────
+    std.assert(1 + 1 == 2, "math works");
+    std.assert(std.sizeof("hello") == 5, "string length");
+    std.println("All assertions passed!");
+
+    return 0;
+}

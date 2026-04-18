@@ -5,7 +5,8 @@
 
 namespace slim {
 
-static const std::unordered_map<std::string, TokenKind> keywords = {
+// Core keywords — always reserved.
+static const std::unordered_map<std::string, TokenKind> coreKeywords = {
     {"func",     TokenKind::KwFunc},
     {"var",      TokenKind::KwVar},
     {"let",      TokenKind::KwLet},
@@ -21,16 +22,7 @@ static const std::unordered_map<std::string, TokenKind> keywords = {
     {"true",     TokenKind::KwTrue},
     {"false",    TokenKind::KwFalse},
     {"void",     TokenKind::KwVoid},
-    {"in",       TokenKind::KwIn},
-    {"out",      TokenKind::KwOut},
-    {"inout",    TokenKind::KwInOut},
-    {"uniform",  TokenKind::KwUniform},
-    {"buffer",   TokenKind::KwBuffer},
     {"const",    TokenKind::KwConst},
-    {"vertex",   TokenKind::KwVertex},
-    {"fragment", TokenKind::KwFragment},
-    {"compute",  TokenKind::KwCompute},
-    {"kernel",   TokenKind::KwKernel},
     {"class",    TokenKind::KwClass},
     {"public",   TokenKind::KwPublic},
     {"protected",TokenKind::KwProtected},
@@ -52,6 +44,20 @@ static const std::unordered_map<std::string, TokenKind> keywords = {
     {"mat2",     TokenKind::KwMat2},
     {"mat3",     TokenKind::KwMat3},
     {"mat4",     TokenKind::KwMat4},
+};
+
+// Shader-specific keywords — only active when enableShaderKeywords() is set.
+// In normal Slim code these are treated as ordinary identifiers.
+static const std::unordered_map<std::string, TokenKind> shaderKeywords = {
+    {"in",       TokenKind::KwIn},
+    {"out",      TokenKind::KwOut},
+    {"inout",    TokenKind::KwInOut},
+    {"uniform",  TokenKind::KwUniform},
+    {"buffer",   TokenKind::KwBuffer},
+    {"vertex",   TokenKind::KwVertex},
+    {"fragment", TokenKind::KwFragment},
+    {"compute",  TokenKind::KwCompute},
+    {"kernel",   TokenKind::KwKernel},
 };
 
 Lexer::Lexer(std::string source, std::string filename)
@@ -265,13 +271,20 @@ Token Lexer::readIdentifierOrKeyword() {
         ident += advance();
     }
 
-    auto it = keywords.find(ident);
-    if (it != keywords.end()) {
+    auto it = coreKeywords.find(ident);
+    if (it != coreKeywords.end()) {
         // true/false are bool literals
         if (it->second == TokenKind::KwTrue || it->second == TokenKind::KwFalse) {
             return makeToken(TokenKind::BoolLiteral, ident);
         }
         return makeToken(it->second, ident);
+    }
+
+    if (m_shaderKeywords) {
+        auto sit = shaderKeywords.find(ident);
+        if (sit != shaderKeywords.end()) {
+            return makeToken(sit->second, ident);
+        }
     }
 
     return makeToken(TokenKind::Identifier, ident);

@@ -13,6 +13,11 @@ class Lexer {
 public:
     explicit Lexer(std::string source, std::string filename = "<input>");
 
+    /// Enable shader-specific keywords (buffer, uniform, vertex, fragment,
+    /// compute, kernel, in, out, inout). When disabled (default), these
+    /// words are treated as ordinary identifiers.
+    void enableShaderKeywords(bool enable = true) { m_shaderKeywords = enable; }
+
     /// Tokenize the entire source and return all tokens.
     std::vector<Token> tokenize();
 
@@ -39,6 +44,7 @@ private:
     size_t m_pos = 0;
     uint32_t m_line = 1;
     uint32_t m_column = 1;
+    bool m_shaderKeywords = false;
 };
 
 } // namespace slim

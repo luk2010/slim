@@ -1092,6 +1092,131 @@ func main() -> int {
     std::cout << "  [PASS] testVMGenericStruct\n";
 }
 
+// ─── Standard Library Tests ─────────────────────────────────────────
+
+void testStdAlloc() {
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    var buf = std.alloc(10);
+    return std.sizeof(buf);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 10);
+
+    std::cout << "  [PASS] testStdAlloc\n";
+}
+
+void testStdFree() {
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    var buf = std.alloc(5);
+    std.free(buf);
+    return std.sizeof(buf);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 0);
+
+    std::cout << "  [PASS] testStdFree\n";
+}
+
+void testStdPrintln() {
+    // Just verify it doesn't crash; output goes to stdout
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    std.print("hello");
+    std.println(" world");
+    return 0;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 0);
+
+    std::cout << "  [PASS] testStdPrintln\n";
+}
+
+void testStdSizeof() {
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    var arr = std.alloc(3);
+    var s = "hello";
+    return std.sizeof(arr) + std.sizeof(s);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 8);  // 3 + 5
+
+    std::cout << "  [PASS] testStdSizeof\n";
+}
+
+void testStdAssert() {
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    std.assert(1 == 1, "should pass");
+    std.assert(2 > 1);
+    return 42;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 42);
+
+    std::cout << "  [PASS] testStdAssert\n";
+}
+
+void testStdAssertFail() {
+    std::string src = R"(
+import "std";
+
+func main() -> int {
+    std.assert(false, "expected failure");
+    return 0;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    vm.runSource(src);
+    assert(ctx.diagnostics().hasErrors());
+
+    std::cout << "  [PASS] testStdAssertFail\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -1146,6 +1271,14 @@ int main() {
     testVMGenericFunction();
     testVMGenericTypedef();
     testVMGenericStruct();
+
+    std::cout << "\nStandard Library:\n";
+    testStdAlloc();
+    testStdFree();
+    testStdPrintln();
+    testStdSizeof();
+    testStdAssert();
+    testStdAssertFail();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

@@ -1,6 +1,7 @@
 #include "slim/vm/VM.h"
 #include "slim/vm/GC.h"
 #include "slim/vm/IncludeResolver.h"
+#include "slim/vm/StdLib.h"
 #include "slim/core/Lexer.h"
 #include "slim/core/Parser.h"
 
@@ -14,6 +15,9 @@ namespace slim {
 namespace vm {
 
 VM::VM(VMContext& ctx) : m_ctx(ctx) {
+    // Register built-in standard library
+    StdLib::registerAll(m_ctx);
+
     // Hook GC sweep to call deinit chains before freeing objects
     m_ctx.gc().onSweep = [this](GCObject* obj) {
         Value instance = Value::makeInstance(obj);
@@ -586,6 +590,20 @@ Value VM::evalCall(const ast::CallExpr& expr) {
                     if (fn) {
                         return callMethod(*thisVal, funcName, args);
                     }
+                }
+            }
+
+            // Module-qualified call: moduleName.function(args)
+            // Try resolving "objName.member" as a native or registered function.
+            {
+                std::string qualifiedName = objId.name + "." + ma.member;
+                Value* native = m_ctx.resolve(qualifiedName);
+                if (native && native->type == ValueType::NativeFunction && native->nativeFn) {
+                    return native->nativeFn(m_ctx, args);
+                }
+                auto* fn = m_ctx.findFunction(qualifiedName);
+                if (fn) {
+                    return callFunction(qualifiedName, args);
                 }
             }
         }

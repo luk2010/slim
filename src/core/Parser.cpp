@@ -915,11 +915,19 @@ ast::Parameter Parser::parseParameter() {
     ast::Parameter param;
     param.location = current().location;
 
-    // Check for qualifier
+    // Check for qualifier (keyword tokens in shader mode, identifiers otherwise)
     if (match(TokenKind::KwIn))       param.qualifier = ast::ParamQualifier::In;
     else if (match(TokenKind::KwOut)) param.qualifier = ast::ParamQualifier::Out;
     else if (match(TokenKind::KwInOut)) param.qualifier = ast::ParamQualifier::InOut;
     else if (match(TokenKind::KwUniform)) param.qualifier = ast::ParamQualifier::Uniform;
+    else if (check(TokenKind::Identifier)) {
+        // Contextual shader qualifiers when shader keywords are disabled
+        const auto& val = current().value;
+        if (val == "in")      { advance(); param.qualifier = ast::ParamQualifier::In; }
+        else if (val == "out")    { advance(); param.qualifier = ast::ParamQualifier::Out; }
+        else if (val == "inout")  { advance(); param.qualifier = ast::ParamQualifier::InOut; }
+        else if (val == "uniform"){ advance(); param.qualifier = ast::ParamQualifier::Uniform; }
+    }
 
     param.name = expect(TokenKind::Identifier, "expected parameter name").value;
     expect(TokenKind::Colon, "expected ':'");

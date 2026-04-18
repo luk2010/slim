@@ -161,6 +161,14 @@ void VMContext::registerModule(const std::string& moduleName, const ast::ModuleD
     }
 }
 
+void VMContext::registerBuiltinModule(const std::string& name) {
+    m_builtinModules.insert(name);
+}
+
+bool VMContext::isBuiltinModule(const std::string& name) const {
+    return m_builtinModules.count(name) > 0;
+}
+
 // ─── Scope Management ───────────────────────────────────────────────
 
 void VMContext::pushScope() {

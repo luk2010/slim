@@ -5,6 +5,7 @@ add_library(slim_vm STATIC
     VM.cpp
     JIT.cpp
     GC.cpp
+    StdLib.cpp
 )
 
 target_include_directories(slim_vm PUBLIC
