@@ -13,7 +13,13 @@
 namespace slim {
 namespace vm {
 
-VM::VM(VMContext& ctx) : m_ctx(ctx) {}
+VM::VM(VMContext& ctx) : m_ctx(ctx) {
+    // Hook GC sweep to call deinit chains before freeing objects
+    m_ctx.gc().onSweep = [this](GCObject* obj) {
+        Value instance = Value::makeInstance(obj);
+        callDeinitChain(instance, obj->className);
+    };
+}
 
 // ─── Loading ────────────────────────────────────────────────────────
 
@@ -462,18 +468,11 @@ Value VM::evalCall(const ast::CallExpr& expr) {
         if (cls) {
             // Allocate instance on the GC heap
             GCObject* obj = m_ctx.gc().allocate(id.name);
-            // Initialize default fields
-            for (auto& member : cls->members) {
-                if (member.field) {
-                    obj->fields[member.field->name] = Value::makeVoid();
-                }
-            }
+            // Initialize ALL fields: base classes first, then derived
+            collectAllFields(cls, obj);
             Value instance = Value::makeInstance(obj);
-            // Call constructor (init) if exists
-            auto* ctor = m_ctx.findFunction(id.name + ".init");
-            if (ctor) {
-                callMethod(instance, id.name + ".init", args);
-            }
+            // Call init chain: base inits first, then derived
+            callInitChain(instance, id.name, args);
             return instance;
         }
     }
@@ -481,6 +480,39 @@ Value VM::evalCall(const ast::CallExpr& expr) {
     // Method call on instance: obj.method(args) — check BEFORE evaluating callee
     if (expr.callee->kind == ast::ExprKind::MemberAccess) {
         auto& ma = static_cast<const ast::MemberAccessExpr&>(*expr.callee);
+
+        // Handle super.method(args) FIRST — before evaluating the object
+        if (ma.object->kind == ast::ExprKind::Identifier) {
+            auto& objId = static_cast<const ast::IdentifierExpr&>(*ma.object);
+            if (objId.name == "super") {
+                Value* thisVal = m_ctx.resolve("this");
+                if (thisVal && thisVal->type == ValueType::Instance && thisVal->gcObject) {
+                    auto* cls = m_ctx.findClass(thisVal->gcObject->className);
+                    if (cls) {
+                        // Search all bases (left-to-right, depth-first) for the method
+                        for (auto& base : cls->bases) {
+                            std::string found = resolveMethod(base.name, ma.member);
+                            if (!found.empty()) {
+                                return callMethod(*thisVal, found, args);
+                            }
+                        }
+                    }
+                }
+            }
+            // Handle BaseClassName.method(args) — call a specific class's method on this
+            auto* targetCls = m_ctx.findClass(objId.name);
+            if (targetCls) {
+                Value* thisVal = m_ctx.resolve("this");
+                if (thisVal && thisVal->type == ValueType::Instance && thisVal->gcObject) {
+                    std::string funcName = objId.name + "." + ma.member;
+                    auto* fn = m_ctx.findFunction(funcName);
+                    if (fn) {
+                        return callMethod(*thisVal, funcName, args);
+                    }
+                }
+            }
+        }
+
         Value obj = evalExpr(*ma.object);
         if (obj.type == ValueType::Instance && obj.gcObject) {
             // Built-in copy(): deep-copy the instance and all reachable objects.
@@ -499,22 +531,14 @@ Value VM::evalCall(const ast::CallExpr& expr) {
                 objRef = m_ctx.resolve(objId.name);
             }
             if (objRef && objRef->type == ValueType::Instance && objRef->gcObject) {
-                return callMethod(*objRef, objRef->gcObject->className + "." + ma.member, args);
+                std::string resolved = resolveMethod(objRef->gcObject->className, ma.member);
+                if (resolved.empty()) resolved = objRef->gcObject->className + "." + ma.member;
+                return callMethod(*objRef, resolved, args);
             }
-            return callMethod(obj, obj.gcObject->className + "." + ma.member, args);
-        }
-        // Handle super.method(args) — super is an identifier
-        if (ma.object->kind == ast::ExprKind::Identifier) {
-            auto& objId = static_cast<const ast::IdentifierExpr&>(*ma.object);
-            if (objId.name == "super") {
-                Value* thisVal = m_ctx.resolve("this");
-                if (thisVal && thisVal->type == ValueType::Instance && thisVal->gcObject) {
-                    auto* cls = m_ctx.findClass(thisVal->gcObject->className);
-                    if (cls && !cls->bases.empty()) {
-                        std::string baseName = cls->bases[0].name;
-                        return callMethod(*thisVal, baseName + "." + ma.member, args);
-                    }
-                }
+            {
+                std::string resolved = resolveMethod(obj.gcObject->className, ma.member);
+                if (resolved.empty()) resolved = obj.gcObject->className + "." + ma.member;
+                return callMethod(obj, resolved, args);
             }
         }
     }
@@ -850,6 +874,94 @@ Value VM::callMethod(Value& instance, const std::string& methodName, const std::
 
     m_ctx.popScope();
     return result;
+}
+
+// ─── Class Instance Helpers ─────────────────────────────────────────
+
+void VM::collectAllFields(const ast::ClassDecl* cls, GCObject* obj) {
+    if (!cls) return;
+
+    // Recurse into bases first (depth-first, left-to-right)
+    for (auto& base : cls->bases) {
+        auto* baseCls = m_ctx.findClass(base.name);
+        if (baseCls) {
+            collectAllFields(baseCls, obj);
+        }
+    }
+
+    // Then add this class's own fields (derived fields can override base defaults)
+    for (auto& member : cls->members) {
+        if (member.field) {
+            // Only set if not already present (base may have set it)
+            if (obj->fields.find(member.field->name) == obj->fields.end()) {
+                obj->fields[member.field->name] = Value::makeVoid();
+            }
+        }
+    }
+}
+
+void VM::callInitChain(Value& instance, const std::string& className,
+                       const std::vector<Value>& args) {
+    auto* cls = m_ctx.findClass(className);
+    if (!cls) return;
+
+    // Call base class inits first (depth-first, left-to-right) — C++ order
+    for (auto& base : cls->bases) {
+        auto* baseInit = m_ctx.findFunction(base.name + ".init");
+        if (baseInit) {
+            // Only auto-call base inits that take no arguments.
+            // For base inits that require args, the derived init must call
+            // them explicitly via BaseClass.init(args) syntax.
+            if (baseInit->params.empty()) {
+                callMethod(instance, base.name + ".init", {});
+            }
+        } else {
+            // Even if no init, still chain up to grandparent bases
+            callInitChain(instance, base.name, {});
+        }
+    }
+
+    // Call the derived init last
+    auto* init = m_ctx.findFunction(className + ".init");
+    if (init) {
+        callMethod(instance, className + ".init", args);
+    }
+}
+
+void VM::callDeinitChain(Value& instance, const std::string& className) {
+    auto* cls = m_ctx.findClass(className);
+    if (!cls) return;
+
+    // Call derived deinit first
+    auto* deinit = m_ctx.findFunction(className + ".deinit");
+    if (deinit) {
+        callMethod(instance, className + ".deinit", {});
+    }
+
+    // Then base class deinits (left-to-right)
+    for (auto& base : cls->bases) {
+        callDeinitChain(instance, base.name);
+    }
+}
+
+std::string VM::resolveMethod(const std::string& className,
+                              const std::string& methodName) const {
+    // Check this class first
+    std::string qualified = className + "." + methodName;
+    if (m_ctx.findFunction(qualified)) {
+        return qualified;
+    }
+
+    // Search base classes (depth-first, left-to-right)
+    auto* cls = m_ctx.findClass(className);
+    if (cls) {
+        for (auto& base : cls->bases) {
+            std::string found = resolveMethod(base.name, methodName);
+            if (!found.empty()) return found;
+        }
+    }
+
+    return {};
 }
 
 } // namespace vm

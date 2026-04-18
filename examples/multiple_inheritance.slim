@@ -1,0 +1,88 @@
+// multiple_inheritance.slim — Demonstrates multiple inheritance where
+// each base class has its own init with different arguments.
+//
+// Each base init takes specific parameters. The derived init calls
+// each base init explicitly via BaseClass.init(args) syntax, passing
+// the right arguments to each.
+//
+// Expected output: 42
+
+class Drawable {
+public:
+    x: int;
+    y: int;
+    visible: int;
+
+    init(px: int, py: int) {
+        this.x = px;
+        this.y = py;
+        this.visible = 1;
+    }
+
+    func position() -> int {
+        return this.x + this.y;
+    }
+}
+
+class Colourable {
+public:
+    r: int;
+    g: int;
+    b: int;
+
+    init(cr: int, cg: int, cb: int) {
+        this.r = cr;
+        this.g = cg;
+        this.b = cb;
+    }
+
+    func brightness() -> int {
+        return this.r + this.g + this.b;
+    }
+}
+
+class Resizable {
+public:
+    width: int;
+    height: int;
+
+    init(w: int, h: int) {
+        this.width  = w;
+        this.height = h;
+    }
+
+    func area() -> int {
+        return this.width * this.height;
+    }
+}
+
+// Widget inherits from all three bases.
+// Each base init takes different arguments, so Widget.init()
+// calls each one explicitly with the correct parameters.
+
+class Widget : public Drawable, public Colourable, public Resizable {
+public:
+    name: string;
+
+    init(n: string, px: int, py: int, w: int, h: int, cr: int, cg: int, cb: int) {
+        // Explicitly call each base class init with its own arguments
+        Drawable.init(px, py);
+        Colourable.init(cr, cg, cb);
+        Resizable.init(w, h);
+        this.name = n;
+    }
+
+    func describe() -> int {
+        // area       = 3 * 4 = 12
+        // brightness = 10 + 20 + 0 = 30
+        // position   = 5 + (-5) = 0
+        // visible    = 1  (set by Drawable.init)
+        // => 12 + 30 + 0 - 1 = 41 ... + visible(1) = 42
+        return this.area() + this.brightness() + this.position() + this.visible - 1;
+    }
+}
+
+func main() -> int {
+    var w = Widget("panel", 5, -5, 3, 4, 10, 20, 0);
+    return w.describe();
+}

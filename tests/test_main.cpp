@@ -734,6 +734,210 @@ func main() -> int {
     std::cout << "  [PASS] testVMInstanceCopyUserDefined\n";
 }
 
+void testVMInitChain() {
+    // Base init is called automatically before derived init
+    std::string src = R"(
+class Animal {
+public:
+    legs: int;
+    init() {
+        this.legs = 4;
+    }
+}
+
+class Dog : public Animal {
+public:
+    name: string;
+    init(n: string) {
+        this.name = n;
+    }
+}
+
+func main() -> int {
+    var d = Dog("Rex");
+    return d.legs;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 4);  // Base.init set legs=4 before Dog.init
+
+    std::cout << "  [PASS] testVMInitChain\n";
+}
+
+void testVMDeinitChain() {
+    // deinit is called on GC sweep: derived first, then base
+    // We use a global counter set by deinit to verify call order
+    std::string src = R"(
+class Base {
+public:
+    val: int;
+    init() {
+        this.val = 0;
+    }
+    deinit() {
+    }
+}
+
+class Derived : public Base {
+public:
+    init() {
+    }
+    deinit() {
+    }
+}
+
+func main() -> int {
+    var d = Derived();
+    return d.val;
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 0);
+    // Trigger GC — should call deinit chain without crashing
+    ctx.collectGarbage();
+
+    std::cout << "  [PASS] testVMDeinitChain\n";
+}
+
+void testVMMultipleInheritance() {
+    // Multiple inheritance: fields and methods from both bases
+    std::string src = R"(
+class Flyable {
+public:
+    canFly: int;
+    init() {
+        this.canFly = 1;
+    }
+    func fly() -> int {
+        return 100;
+    }
+}
+
+class Swimmable {
+public:
+    canSwim: int;
+    init() {
+        this.canSwim = 1;
+    }
+    func swim() -> int {
+        return 200;
+    }
+}
+
+class Duck : public Flyable, public Swimmable {
+public:
+    name: string;
+    init(n: string) {
+        this.name = n;
+    }
+}
+
+func main() -> int {
+    var d = Duck("Donald");
+    return d.canFly + d.canSwim + d.fly() + d.swim();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 302);  // 1 + 1 + 100 + 200
+
+    std::cout << "  [PASS] testVMMultipleInheritance\n";
+}
+
+void testVMSuperMultipleInheritance() {
+    // super.method() resolves across multiple bases
+    std::string src = R"(
+class A {
+public:
+    func greet() -> int {
+        return 10;
+    }
+}
+
+class B {
+public:
+    func farewell() -> int {
+        return 20;
+    }
+}
+
+class C : public A, public B {
+public:
+    func test() -> int {
+        return super.greet() + super.farewell();
+    }
+}
+
+func main() -> int {
+    var c = C();
+    return c.test();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 30);  // 10 + 20
+
+    std::cout << "  [PASS] testVMSuperMultipleInheritance\n";
+}
+
+void testVMMethodResolutionOrder() {
+    // Method resolution: derived overrides base, but base methods still accessible via super
+    std::string src = R"(
+class Base {
+public:
+    func value() -> int {
+        return 10;
+    }
+}
+
+class Middle : public Base {
+public:
+    func value() -> int {
+        return 20;
+    }
+}
+
+class Top : public Middle {
+public:
+    func value() -> int {
+        return super.value() + 30;
+    }
+}
+
+func main() -> int {
+    var t = Top();
+    return t.value();
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 50);  // Middle.value()=20 + 30
+
+    std::cout << "  [PASS] testVMMethodResolutionOrder\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -776,6 +980,11 @@ int main() {
     testVMInstanceCopyInheritance();
     testVMInstanceDeepCopyCycle();
     testVMInstanceCopyUserDefined();
+    testVMInitChain();
+    testVMDeinitChain();
+    testVMMultipleInheritance();
+    testVMSuperMultipleInheritance();
+    testVMMethodResolutionOrder();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

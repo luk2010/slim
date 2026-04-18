@@ -632,7 +632,17 @@ ast::ExprPtr Parser::parsePostfix() {
         } else if (check(TokenKind::Dot)) {
             auto loc = current().location;
             advance(); // .
-            auto member = expect(TokenKind::Identifier, "expected member name").value;
+            // Allow init/deinit as member names (e.g. Base.init(args))
+            std::string member;
+            if (check(TokenKind::KwInit)) {
+                member = "init";
+                advance();
+            } else if (check(TokenKind::KwDeinit)) {
+                member = "deinit";
+                advance();
+            } else {
+                member = expect(TokenKind::Identifier, "expected member name").value;
+            }
             expr = std::make_unique<ast::MemberAccessExpr>(
                 std::move(expr), std::move(member), std::move(loc));
         } else if (check(TokenKind::LBracket)) {

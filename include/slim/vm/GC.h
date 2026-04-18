@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -65,6 +66,10 @@ public:
 
     /// Threshold (in object count) before automatic collection triggers.
     size_t gcThreshold = 256;
+
+    /// Optional callback invoked on each object before it is freed during sweep.
+    /// The VM sets this to call deinit chains on instances.
+    std::function<void(GCObject*)> onSweep;
 
 private:
     void markValue(Value& val);

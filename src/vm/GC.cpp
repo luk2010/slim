@@ -117,6 +117,7 @@ void GarbageCollector::sweep() {
     auto it = std::remove_if(m_objects.begin(), m_objects.end(),
         [this](GCObject* obj) {
             if (!obj->marked) {
+                if (onSweep) onSweep(obj);
                 m_bytesAllocated -= sizeof(GCObject);
                 delete obj;
                 return true;

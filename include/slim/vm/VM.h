@@ -100,6 +100,23 @@ private:
     // Assignment into l-values
     void assignToExpr(const ast::Expression& target, const Value& val);
 
+    // ─── Class instance helpers ─────────────────────────────────
+
+    /// Collect all fields from a class and its bases (depth-first, left-to-right).
+    void collectAllFields(const ast::ClassDecl* cls, GCObject* obj);
+
+    /// Call init chain: base inits (depth-first, left-to-right) then derived.
+    void callInitChain(Value& instance, const std::string& className,
+                       const std::vector<Value>& args);
+
+    /// Call deinit chain: derived first, then base deinits (reverse order).
+    void callDeinitChain(Value& instance, const std::string& className);
+
+    /// Resolve a method across the class hierarchy (MRO).
+    /// Returns the fully-qualified method name, or empty if not found.
+    std::string resolveMethod(const std::string& className,
+                              const std::string& methodName) const;
+
     VMContext& m_ctx;
 
     // Owned translation units (to keep ASTs alive)
