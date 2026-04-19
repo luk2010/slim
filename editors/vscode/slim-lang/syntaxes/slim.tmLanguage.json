@@ -1,0 +1,209 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Slim",
+  "scopeName": "source.slim",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#attributes" },
+    { "include": "#keywords" },
+    { "include": "#storage" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#functions" },
+    { "include": "#operators" },
+    { "include": "#punctuation" },
+    { "include": "#identifiers" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.slim",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.slim",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.slim",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.slim",
+              "match": "\\\\[nrt\\\\\"0]"
+            }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "meta.attribute.slim",
+          "match": "(@)(\\w+)(?:\\(([^)]*)\\))?",
+          "captures": {
+            "1": { "name": "punctuation.definition.attribute.slim" },
+            "2": { "name": "entity.other.attribute-name.slim" },
+            "3": { "name": "constant.numeric.slim" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.slim",
+          "match": "\\b(if|else|for|while|return|import|export)\\b"
+        },
+        {
+          "name": "keyword.declaration.slim",
+          "match": "\\b(func|var|let|struct|module|class|typedef|extern|init|deinit)\\b"
+        },
+        {
+          "name": "keyword.other.access.slim",
+          "match": "\\b(public|protected|private)\\b"
+        },
+        {
+          "name": "keyword.other.modifier.slim",
+          "match": "\\b(virtual|override|const)\\b"
+        },
+        {
+          "name": "keyword.other.qualifier.slim",
+          "match": "\\b(in|out|inout|uniform|buffer)\\b"
+        },
+        {
+          "name": "keyword.other.stage.slim",
+          "match": "\\b(vertex|fragment|compute|kernel)\\b"
+        },
+        {
+          "name": "variable.language.this.slim",
+          "match": "\\b(this)\\b"
+        },
+        {
+          "name": "variable.language.super.slim",
+          "match": "\\b(super)\\b"
+        }
+      ]
+    },
+    "storage": {
+      "patterns": [
+        {
+          "name": "storage.type.slim",
+          "match": "\\b(func|var|let|struct|class|module|typedef)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.primitive.slim",
+          "match": "\\b(int|float|bool|string|void)\\b"
+        },
+        {
+          "name": "support.type.vector.slim",
+          "match": "\\b(vec2|vec3|vec4|mat2|mat3|mat4)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.slim",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.numeric.float.slim",
+          "match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.slim",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "comment": "Function declaration name",
+          "match": "\\b(func)\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*(?:<|\\()",
+          "captures": {
+            "1": { "name": "keyword.declaration.slim" },
+            "2": { "name": "entity.name.function.slim" }
+          }
+        },
+        {
+          "comment": "Function/method call",
+          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(",
+          "captures": {
+            "1": { "name": "entity.name.function.call.slim" }
+          }
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.slim",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.comparison.slim",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.slim",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.assignment.slim",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.slim",
+          "match": "[+\\-*/%]"
+        },
+        {
+          "name": "keyword.operator.bitwise.slim",
+          "match": "[&|^~]"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.dot.slim",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.terminator.slim",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.comma.slim",
+          "match": ","
+        },
+        {
+          "name": "punctuation.separator.colon.slim",
+          "match": ":"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "comment": "Type-like identifiers (PascalCase)",
+          "name": "entity.name.type.slim",
+          "match": "\\b[A-Z][a-zA-Z0-9_]*\\b"
+        }
+      ]
+    }
+  }
+}

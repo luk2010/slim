@@ -1,0 +1,59 @@
+{
+  "name": "slim-lang",
+  "displayName": "Slim Language",
+  "description": "Language support for the Slim programming language — syntax highlighting, diagnostics, hover, go-to-definition, and more.",
+  "version": "0.1.0",
+  "publisher": "luk2010",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:slim"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "slim",
+        "aliases": [
+          "Slim",
+          "slim"
+        ],
+        "extensions": [
+          ".slim"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/slim-light.png",
+          "dark": "./icons/slim-dark.png"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "slim",
+        "scopeName": "source.slim",
+        "path": "./syntaxes/slim.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1",
+    "vscode-languageserver": "^9.0.1",
+    "vscode-languageserver-textdocument": "^1.0.11"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.3.0"
+  }
+}
