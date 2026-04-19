@@ -27,6 +27,7 @@ private:
     ast::DeclPtr parseGlobalVarDecl(std::vector<ast::Attribute> attrs, bool isConst);
     ast::DeclPtr parseClassDecl(std::vector<ast::Attribute> attrs);
     ast::DeclPtr parseTypedefDecl();
+    ast::DeclPtr parseExternDecl();
 
     /// Parse a function with optional virtual/override modifiers.
     ast::DeclPtr parseMethodDecl(std::vector<ast::Attribute> attrs,

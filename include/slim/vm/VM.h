@@ -3,6 +3,7 @@
 #include "slim/vm/VMContext.h"
 #include "slim/vm/Value.h"
 #include "slim/vm/IncludeResolver.h"
+#include "slim/vm/FFI.h"
 #include "slim/core/AST.h"
 
 #include <string>
@@ -140,6 +141,7 @@ private:
     std::vector<std::unique_ptr<ast::Declaration>> m_monomorphized;
 
     VMContext& m_ctx;
+    FFI m_ffi;
 
     // Owned translation units (to keep ASTs alive)
     std::vector<std::unique_ptr<ast::TranslationUnit>> m_units;

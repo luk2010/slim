@@ -20,6 +20,7 @@ public:
     virtual void visit(const GlobalVarDecl& decl);
     virtual void visit(const ClassDecl& decl);
     virtual void visit(const TypedefDecl& decl);
+    virtual void visit(const ExternDecl& decl);
 
     // Statements
     virtual void visit(const ExprStmt& stmt);

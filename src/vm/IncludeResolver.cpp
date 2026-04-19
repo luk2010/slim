@@ -131,6 +131,9 @@ void IncludeResolver::registerDeclarations(const ast::TranslationUnit& unit) {
                 }
                 break;
             }
+            case ast::DeclKind::Extern:
+                // Extern declarations are handled at runtime by the VM
+                break;
             default:
                 break;
         }

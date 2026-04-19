@@ -54,6 +54,7 @@ enum class TokenKind : uint16_t {
     KwTypedef,    // typedef
     KwThis,       // this
     KwSuper,      // super
+    KwExtern,     // extern
 
     // Type keywords
     KwInt,        // int

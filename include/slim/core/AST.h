@@ -256,6 +256,7 @@ enum class DeclKind {
     GlobalVar,
     Class,
     Typedef,
+    Extern,
 };
 
 struct Declaration {
@@ -397,6 +398,26 @@ struct TypedefDecl : Declaration {
     TypedefDecl(std::string newName, TypeRef aliased, SourceLocation loc)
         : Declaration(DeclKind::Typedef, std::move(loc)),
           newName(std::move(newName)), aliasedType(std::move(aliased)) {}
+};
+
+/// External C function declaration for FFI.
+///
+/// Syntax:
+///   extern "C" func puts(s: string) -> int;
+///   extern "C" "libm" func sqrt(x: float) -> float;
+struct ExternDecl : Declaration {
+    std::string language;          // "C"
+    std::string library;           // optional: "libm", "libc", etc.
+    std::string name;              // C function name
+    std::vector<Parameter> params; // parameter types
+    TypeRef returnType;            // return type
+
+    ExternDecl(std::string lang, std::string lib, std::string name,
+               std::vector<Parameter> params, TypeRef retType, SourceLocation loc)
+        : Declaration(DeclKind::Extern, std::move(loc)),
+          language(std::move(lang)), library(std::move(lib)),
+          name(std::move(name)), params(std::move(params)),
+          returnType(std::move(retType)) {}
 };
 
 // ─── Translation Unit (root) ───────────────────────────────────────

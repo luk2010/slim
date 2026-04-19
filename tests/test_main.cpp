@@ -1217,6 +1217,141 @@ func main() -> int {
     std::cout << "  [PASS] testStdAssertFail\n";
 }
 
+// ─── C Interop tests ────────────────────────────────────────────────
+
+void testExternParse() {
+    // Test that extern declarations parse correctly
+    std::string src = R"(
+extern "C" func abs(x: int) -> int;
+
+func main() -> int {
+    return 0;
+}
+)";
+
+    slim::Lexer lexer(src);
+    auto tokens = lexer.tokenize();
+    slim::DiagnosticEngine diag;
+    slim::Parser parser(std::move(tokens), diag);
+    auto unit = parser.parse();
+    assert(!diag.hasErrors());
+
+    // First decl should be an ExternDecl
+    assert(unit.declarations.size() >= 1);
+    assert(unit.declarations[0]->kind == slim::ast::DeclKind::Extern);
+    auto& ext = static_cast<slim::ast::ExternDecl&>(*unit.declarations[0]);
+    assert(ext.language == "C");
+    assert(ext.library.empty());
+    assert(ext.name == "abs");
+    assert(ext.params.size() == 1);
+    assert(ext.params[0].name == "x");
+    assert(ext.params[0].type.name == "int");
+    assert(ext.returnType.name == "int");
+
+    std::cout << "  [PASS] testExternParse\n";
+}
+
+void testExternCallAbs() {
+    // Call C abs() via FFI — abs takes int, returns int
+    std::string src = R"(
+extern "C" func abs(x: int) -> int;
+
+func main() -> int {
+    return abs(-42);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 42);
+
+    std::cout << "  [PASS] testExternCallAbs\n";
+}
+
+void testExternCallSqrt() {
+    // Call C sqrt() via FFI — sqrt takes double, returns double
+    std::string src = R"(
+extern "C" func sqrt(x: float) -> float;
+
+func main() -> float {
+    return sqrt(144.0);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Float);
+    assert(std::abs(result.floatVal - 12.0) < 0.001);
+
+    std::cout << "  [PASS] testExternCallSqrt\n";
+}
+
+void testExternCallPuts() {
+    // Call C puts() — takes string, returns int (number of chars written)
+    std::string src = R"(
+extern "C" func puts(s: string) -> int;
+
+func main() -> int {
+    return puts("hello from FFI");
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    // puts returns non-negative on success
+    assert(result.intVal >= 0);
+
+    std::cout << "  [PASS] testExternCallPuts\n";
+}
+
+void testExternCallStrlen() {
+    // Call C strlen() — takes string, returns int
+    std::string src = R"(
+extern "C" func strlen(s: string) -> int;
+
+func main() -> int {
+    return strlen("hello");
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Int);
+    assert(result.intVal == 5);
+
+    std::cout << "  [PASS] testExternCallStrlen\n";
+}
+
+void testExternCallWithLibrary() {
+    // Extern with explicit library name
+    std::string src = R"(
+extern "C" "libm" func ceil(x: float) -> float;
+
+func main() -> float {
+    return ceil(3.2);
+}
+)";
+
+    slim::vm::VMContext ctx;
+    slim::vm::VM vm(ctx);
+    auto result = vm.runSource(src);
+    assert(!ctx.diagnostics().hasErrors());
+    assert(result.type == slim::vm::ValueType::Float);
+    assert(std::abs(result.floatVal - 4.0) < 0.001);
+
+    std::cout << "  [PASS] testExternCallWithLibrary\n";
+}
+
 // ─── Main ───────────────────────────────────────────────────────────
 
 int main() {
@@ -1279,6 +1414,14 @@ int main() {
     testStdSizeof();
     testStdAssert();
     testStdAssertFail();
+
+    std::cout << "\nC Interop:\n";
+    testExternParse();
+    testExternCallAbs();
+    testExternCallSqrt();
+    testExternCallPuts();
+    testExternCallStrlen();
+    testExternCallWithLibrary();
 
     std::cout << "\nAll tests passed!\n";
     return 0;

@@ -76,6 +76,7 @@ ast::DeclPtr Parser::parseDeclaration() {
     if (check(TokenKind::KwModule)) return parseModuleDecl();
     if (check(TokenKind::KwImport)) return parseImportDecl();
     if (check(TokenKind::KwTypedef)) return parseTypedefDecl();
+    if (check(TokenKind::KwExtern)) return parseExternDecl();
     if (check(TokenKind::KwVar))    return parseGlobalVarDecl(std::move(attrs), false);
     if (check(TokenKind::KwLet) || check(TokenKind::KwConst))
         return parseGlobalVarDecl(std::move(attrs), true);
@@ -373,6 +374,37 @@ ast::DeclPtr Parser::parseTypedefDecl() {
     auto decl = std::make_unique<ast::TypedefDecl>(std::move(newName), std::move(aliased), std::move(loc));
     decl->templateParams = std::move(templateParams);
     return decl;
+}
+
+ast::DeclPtr Parser::parseExternDecl() {
+    auto loc = current().location;
+    expect(TokenKind::KwExtern, "expected 'extern'");
+
+    // Language string: extern "C"
+    auto language = expect(TokenKind::StringLiteral, "expected language string (e.g. \"C\")").value;
+
+    // Optional library string: extern "C" "libm"
+    std::string library;
+    if (check(TokenKind::StringLiteral)) {
+        library = current().value;
+        advance();
+    }
+
+    // Function signature: func name(params) -> retType;
+    expect(TokenKind::KwFunc, "expected 'func' after extern language");
+    auto name = expect(TokenKind::Identifier, "expected function name").value;
+    auto params = parseParameterList();
+
+    ast::TypeRef retType;
+    if (match(TokenKind::Arrow)) {
+        retType = parseTypeRef();
+    }
+
+    match(TokenKind::Semicolon);
+
+    return std::make_unique<ast::ExternDecl>(
+        std::move(language), std::move(library), std::move(name),
+        std::move(params), std::move(retType), std::move(loc));
 }
 
 // ─── Statements ─────────────────────────────────────────────────────

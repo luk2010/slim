@@ -2,6 +2,7 @@
 #include "slim/vm/GC.h"
 #include "slim/vm/IncludeResolver.h"
 #include "slim/vm/StdLib.h"
+#include "slim/vm/FFI.h"
 #include "slim/core/Lexer.h"
 #include "slim/core/Parser.h"
 
@@ -158,6 +159,17 @@ void VM::execDecl(const ast::Declaration& decl) {
         case ast::DeclKind::Class:
             // Already registered by IncludeResolver
             break;
+        case ast::DeclKind::Extern: {
+            auto& ext = static_cast<const ast::ExternDecl&>(decl);
+            if (m_ffi.registerExtern(m_ctx, ext)) {
+                // Wrap the C function as a NativeFunction so it can be called normally
+                std::string fname = ext.name;
+                m_ctx.bindFunction(ext.name, [this, fname](VMContext& ctx, const std::vector<Value>& args) -> Value {
+                    return m_ffi.call(ctx, fname, args);
+                });
+            }
+            break;
+        }
         case ast::DeclKind::Typedef: {
             auto& td = static_cast<const ast::TypedefDecl&>(decl);
             // If the aliased type has template args, monomorphize the target

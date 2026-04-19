@@ -34,6 +34,7 @@ static const std::unordered_map<std::string, TokenKind> coreKeywords = {
     {"typedef",  TokenKind::KwTypedef},
     {"this",     TokenKind::KwThis},
     {"super",    TokenKind::KwSuper},
+    {"extern",   TokenKind::KwExtern},
     {"int",      TokenKind::KwInt},
     {"float",    TokenKind::KwFloat},
     {"bool",     TokenKind::KwBool},

@@ -1,0 +1,31 @@
+// C Interop example — calling C functions from Slim via extern "C"
+
+// Declare C functions from libc (loaded from current process)
+extern "C" func puts(s: string) -> int;
+extern "C" func strlen(s: string) -> int;
+extern "C" func abs(x: int) -> int;
+
+// Declare C function from a specific library
+extern "C" "libm" func sqrt(x: float) -> float;
+extern "C" "libm" func ceil(x: float) -> float;
+extern "C" "libm" func floor(x: float) -> float;
+
+func main() -> int {
+    puts("=== C Interop Demo ===");
+
+    // String functions
+    var msg = "Hello from Slim!";
+    var len = strlen(msg);
+    puts(msg);
+
+    // Math functions
+    var val = -42;
+    var positive = abs(val);
+
+    var root = sqrt(144.0);
+    var up = ceil(3.14);
+    var down = floor(3.14);
+
+    // Return a computed value: strlen("Hello from Slim!") + abs(-42) + sqrt(144) = 16 + 42 + 12 = 70
+    return len + positive + root;
+}

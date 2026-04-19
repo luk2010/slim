@@ -14,6 +14,7 @@ void ASTVisitor::visitDecl(const Declaration& decl) {
         case DeclKind::GlobalVar: visit(static_cast<const GlobalVarDecl&>(decl)); break;
         case DeclKind::Class:     visit(static_cast<const ClassDecl&>(decl)); break;
         case DeclKind::Typedef:   visit(static_cast<const TypedefDecl&>(decl)); break;
+        case DeclKind::Extern:    visit(static_cast<const ExternDecl&>(decl)); break;
     }
 }
 
@@ -153,6 +154,7 @@ void ASTVisitor::visit(const ClassDecl& decl) {
 }
 
 void ASTVisitor::visit(const TypedefDecl&) {}
+void ASTVisitor::visit(const ExternDecl&) {}
 
 } // namespace ast
 } // namespace slim
